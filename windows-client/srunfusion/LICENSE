@@ -1,0 +1,76 @@
+Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)
+SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
+Copyright (c) 2026 shiran (shiranzby)
+Original Repository: https://github.com/shiranzby/SrunFusion
+
+================================================================================
+中文协议声明与核心约束（具有同等约束力）
+================================================================================
+
+本项目（SrunFusion 全平台校园网接入套件，含源码、二进制发行包、界面样式及文档）
+采用「知识共享 署名-非商业性使用-相同方式共享 4.0 国际许可协议（CC BY-NC-SA 4.0）」
+公开源代码。使用、复制、修改、二次开发或再分发本项目，必须严格遵守以下条款：
+
+1. 禁止任何商业用途（NonCommercial）
+   严禁将本项目源代码、编译产物、UI 样式、协议实现或任何衍生版本用于商业目的或
+   直接/间接获取商业利益，包括但不限于：
+   - 在淘宝、闲鱼、拼多多、微信群等渠道有偿出售软件、安装包或下载链接；
+   - 预装或集成于有偿出售的路由器固件、硬件设备（如预刷校园网路由器倒卖）；
+   - 提供付费代安装、付费代配置、商业技术支持或纳入付费会员/知识付费资源库；
+   - 嵌入任何闭源或商业产品中作为功能模块或宣传卖点。
+
+2. 强制署名原仓库与原作者（Attribution）
+   任何引用、转发、修改、二次开发或再分发行为，必须在项目主页（README）、软件
+   「关于」页面及发行说明的显著位置清晰保留：
+   - 原作者署名：shiran (shiranzby)
+   - 原仓库地址：https://github.com/shiranzby/SrunFusion
+   - 原始许可声明（CC BY-NC-SA 4.0），并如实标明您对原项目所作的修改内容。
+
+3. 相同方式共享（ShareAlike）
+   基于本项目源码进行二次开发、重构或衍生的新项目若公开发布或向第三方提供二进制，
+   必须继续采用 CC BY-NC-SA 4.0 协议完整开放全部对应源码，不得转为闭源软件，亦
+   不得附加商业授权条款或变更为更宽松协议以规避本限制。
+
+4. 免责声明（No Warranty）
+   本软件按“现状（AS IS）”提供，没有任何形式的明示或暗示担保。作者不对因使用或
+   误用本软件所导致的任何网络故障、数据丢失、账号异常或连带责任承担赔偿义务。
+   请在遵守所属高校及网络管理部门相关规定的前提下仅用于个人学习与合规接入。
+
+================================================================================
+Official Legal Code (CC BY-NC-SA 4.0)
+================================================================================
+
+This work is licensed under the Creative Commons Attribution-NonCommercial-ShareAlike
+4.0 International Public License ("Public License"). Full legal text is available at:
+https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
+
+Summary of Grant & Conditions:
+You are free to:
+- Share — copy and redistribute the material in any medium or format
+- Adapt — remix, transform, and build upon the material
+
+Under the following terms:
+- Attribution — You must give appropriate credit to shiran (shiranzby) and the
+  original repository (https://github.com/shiranzby/SrunFusion), provide a link to
+  the license, and indicate if changes were made.
+- NonCommercial — You may not use the material for commercial purposes.
+- ShareAlike — If you remix, transform, or build upon the material, you must
+  distribute your contributions under the same license (CC BY-NC-SA 4.0) as the
+  original.
+- No additional restrictions — You may not apply legal terms or technological
+  measures that legally restrict others from doing anything the license permits.
+
+Disclaimer of Warranties and Limitation of Liability:
+Unless otherwise separately undertaken by the Licensor, to the extent possible, the
+Licensor offers the Licensed Material as-is and as-available, and makes no
+representations or warranties of any kind concerning the Licensed Material, whether
+express, implied, statutory, or other. This includes, without limitation, warranties
+of title, merchantability, fitness for a particular purpose, non-infringement, absence
+of latent or other defects, accuracy, or the presence or absence of errors, whether
+or not known or discoverable. To the extent possible, in no event will the Licensor be
+liable to You on any legal theory (including, without limitation, negligence) or
+otherwise for any direct, special, indirect, incidental, consequential, punitive,
+exemplary, or other losses, costs, expenses, or damages arising out of this Public
+License or use of the Licensed Material, even if the Licensor has been advised of the
+possibility of such losses, costs, expenses, or damages.

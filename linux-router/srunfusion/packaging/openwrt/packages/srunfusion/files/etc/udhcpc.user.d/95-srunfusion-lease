@@ -1,0 +1,86 @@
+#!/bin/sh
+# Record a DHCP ACK only for the Srun STA request that owns this interface.
+# The hook is sourced by OpenWrt's DHCP script, so run inside a subshell to
+# avoid leaking IFS, umask, variables, or exit status back to dhcp.script.
+
+(
+case "${1:-}" in
+	bound|renew)
+		;;
+	deconfig)
+		event=deconfig
+		;;
+	*)
+		exit 0
+		;;
+esac
+
+network="${INTERFACE:-}"
+case "$network" in
+	''|*[!A-Za-z0-9_]*)
+		exit 0
+		;;
+esac
+
+runtime="${SRUNFUSION_DHCP_RUNTIME:-/var/run/srunfusion-wifi/dhcp}"
+[ -d "$runtime" ] || exit 0
+
+lease="$runtime/$network.lease"
+if [ "${event:-}" = deconfig ]; then
+	# The interface may already be gone, so remove the old observation first.
+	rm -f "$lease"
+	exit 0
+fi
+
+iface="${interface:-}"
+ip_address="${ip:-}"
+case "$iface" in
+	''|*[!A-Za-z0-9_.:-]*)
+		exit 0
+		;;
+esac
+
+request="$runtime/$network.request"
+[ -f "$request" ] || exit 0
+
+IFS=' '
+read -r nonce requested_iface requested_index requested_bssid < "$request" || exit 0
+[ "$requested_iface" = "$iface" ] || exit 0
+case "$requested_index" in
+	''|*[!0-9]*)
+		exit 0
+		;;
+esac
+case "$requested_bssid" in
+	[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F])
+		;;
+	*)
+		exit 0
+		;;
+esac
+[ -n "$nonce" ] || exit 0
+sys_class_net="${SRUNFUSION_SYS_CLASS_NET:-/sys/class/net}"
+[ -r "$sys_class_net/$iface/ifindex" ] || exit 0
+[ "$(cat "$sys_class_net/$iface/ifindex" 2>/dev/null)" = "$requested_index" ] ||
+	exit 0
+
+[ -n "$ip_address" ] || exit 0
+current_bssid=$(
+	iw dev "$iface" link 2>/dev/null |
+		sed -n 's/^[[:space:]]*Connected to \([0-9A-Fa-f:][0-9A-Fa-f:]*\).*/\1/p' |
+		head -n 1
+)
+[ "$(printf '%s' "$current_bssid" | tr 'A-Z' 'a-z')" = \
+	"$(printf '%s' "$requested_bssid" | tr 'A-Z' 'a-z')" ] ||
+	exit 0
+
+tmp="$lease.tmp.$$"
+umask 077
+printf '%s %s %s %s %s\n' \
+	"$nonce" "$iface" "$requested_index" "$requested_bssid" "$ip_address" > "$tmp" || {
+	rm -f "$tmp"
+	exit 0
+}
+mv -f "$tmp" "$lease"
+)
+return 0 2>/dev/null || exit 0

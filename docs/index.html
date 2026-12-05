@@ -1,0 +1,3075 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-mode="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SrunFusion v1.0.0 · 校园网全平台在线交互预览</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23005FB8'/%3E%3Cpath d='M18 42h28a4 4 0 0 1 4 4v4H14v-4a4 4 0 0 1 4-4zm14-26a16 16 0 0 1 16 16h-5.5a10.5 10.5 0 0 0-21 0H16a16 16 0 0 1 16-16zm0 10a6 6 0 0 1 6 6v6H26v-6a6 6 0 0 1 6-6z' fill='%23fff'/%3E%3C/svg%3E">
+<script>
+(() => {
+  try {
+    const q = new URLSearchParams(location.search);
+    const qMode = q.get('mode');
+    const saved = localStorage.getItem('srunfusion_demo_mode');
+    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const mode = (qMode === 'dark' || qMode === 'light') ? qMode : (saved === 'dark' || saved === 'light' ? saved : (prefersDark ? 'dark' : 'light'));
+    document.documentElement.dataset.mode = mode;
+  } catch (e) {}
+})();
+</script>
+<style>
+:root {
+  --font-ui: "PingFang SC", "Segoe UI Variable Text", -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  /* Outer shell tokens */
+  --outer-bg: #eef2f7;
+  --outer-bar: rgba(255, 255, 255, 0.90);
+  --outer-border: #dce3ee;
+  --outer-ink: #0f172a;
+  --outer-muted: #52627a;
+  --outer-pill: #e4eaf3;
+
+  /* SrunFusion exact palette (login.rs:753-769 & chart_view.rs:17) */
+  --w-win: #F3F3F3;
+  --w-card: #FFFFFF;
+  --w-card-edge: #E5E5E5;
+  --w-text1: #1A1A1A;
+  --w-text2: #5C5C5C;
+  --w-text3: #8A8A8A;
+  --w-field-bg: #FBFBFB;
+  --w-field-edge: #D6D6D6;
+  --w-accent: #005FB8;
+  --w-accent-hover: #1A6FC4;
+  --w-accent-soft: rgba(0, 95, 184, 0.12);
+  --w-divider: #EBEBEB;
+  --w-ok: #0F7B0F;
+  --w-dot-ok: #107C49;
+  --w-danger: #C42B1C;
+  --w-chart-down: #287DCC;
+  --w-chart-up: #D77927;
+  --w-shadow: 0 20px 48px rgba(15, 23, 42, 0.14);
+
+  /* OpenWrt iStoreOS Argon palette (status.htm) */
+  --a-primary: #5e72e4;
+  --a-save: #2a7ab0;
+  --a-danger: #fb6340;
+  --a-bg: #f4f5f7;
+  --a-card: #ffffff;
+  --a-subhead: #f6f9fc;
+  --a-sidebar: #ffffff;
+  --a-border: #e1e5eb;
+  --a-input-border: #d4dce6;
+  --a-ink: #32325d;
+  --a-ink2: #525f7f;
+  --a-muted: #8898aa;
+  --a-pill-bg: rgba(37, 99, 235, 0.10);
+  --a-pill-ink: #1d4ed8;
+  --a-ok-bg: rgba(22, 163, 74, 0.14);
+  --a-ok-ink: #15803d;
+  --a-warn-bg: rgba(217, 119, 6, 0.14);
+  --a-warn-ink: #b45309;
+  --a-err-bg: rgba(220, 38, 38, 0.12);
+  --a-err-ink: #b91c1c;
+  --a-drawer-bg: rgba(0, 0, 0, 0.018);
+  --a-subbox-bg: rgba(0, 0, 0, 0.025);
+  --a-log-bg: rgba(0, 0, 0, 0.03);
+}
+
+html[data-mode="dark"] {
+  --outer-bg: #0f141e;
+  --outer-bar: rgba(21, 28, 41, 0.90);
+  --outer-border: #253147;
+  --outer-ink: #e5ecf6;
+  --outer-muted: #93a3ba;
+  --outer-pill: #1b2436;
+
+  /* SrunFusion exact dark palette (login.rs:735-751 & chart_view.rs:17) */
+  --w-win: #202020;
+  --w-card: #2B2B2B;
+  --w-card-edge: #3A3A3A;
+  --w-text1: #FFFFFF;
+  --w-text2: #C8C8C8;
+  --w-text3: #969696;
+  --w-field-bg: #323232;
+  --w-field-edge: #464646;
+  --w-accent: #60A5FA;
+  --w-accent-hover: #82B9FF;
+  --w-accent-soft: rgba(96, 165, 250, 0.14);
+  --w-divider: #3A3A3A;
+  --w-ok: #6CCB5F;
+  --w-dot-ok: #5DCC8F;
+  --w-danger: #FF6347;
+  --w-chart-down: #67ACFF;
+  --w-chart-up: #F5A656;
+  --w-shadow: 0 24px 60px rgba(0, 0, 0, 0.56);
+
+  /* Argon dark adaptation */
+  --a-primary: #5e72e4;
+  --a-save: #2d87c4;
+  --a-danger: #f56547;
+  --a-bg: #151822;
+  --a-card: #1e2230;
+  --a-subhead: #24293a;
+  --a-sidebar: #1b1f2b;
+  --a-border: #2e3448;
+  --a-input-border: #3a4158;
+  --a-ink: #e6ebf5;
+  --a-ink2: #b8c2d8;
+  --a-muted: #8a96ad;
+  --a-pill-bg: rgba(94, 114, 228, 0.20);
+  --a-pill-ink: #9aaaff;
+  --a-ok-bg: rgba(74, 222, 128, 0.16);
+  --a-ok-ink: #6ee7b7;
+  --a-warn-bg: rgba(251, 191, 36, 0.16);
+  --a-warn-ink: #fcd34d;
+  --a-err-bg: rgba(248, 113, 113, 0.16);
+  --a-err-ink: #fca5a5;
+  --a-drawer-bg: rgba(255, 255, 255, 0.03);
+  --a-subbox-bg: rgba(255, 255, 255, 0.04);
+  --a-log-bg: rgba(0, 0, 0, 0.28);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+::view-transition-old(root) { animation: none; }
+::view-transition-new(root) { animation: none; }
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  overflow-x: hidden;
+  font-family: var(--font-ui);
+  background: var(--outer-bg);
+  color: var(--outer-ink);
+  -webkit-font-smoothing: antialiased;
+}
+button, input, textarea { font-family: inherit; }
+.mono { font-family: var(--font-mono); }
+
+/* ===== Outer Preview Controls Bar ===== */
+.top-bar {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  background: var(--outer-bar);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--outer-border);
+}
+.top-bar-inner {
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 10px 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.brand-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+.brand-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 95, 184, 0.12);
+  color: var(--w-accent);
+}
+.bar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.seg-group {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  background: var(--outer-pill);
+  border-radius: 9px;
+  padding: 3px;
+  border: 1px solid var(--outer-border);
+}
+.seg-slider {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  border-radius: 7px;
+  background: var(--w-card);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  transition: transform 0.28s cubic-bezier(0.34, 1.4, 0.64, 1), width 0.25s ease;
+  z-index: 0;
+}
+.seg-btn {
+  position: relative;
+  z-index: 1;
+  border: none;
+  background: transparent;
+  color: var(--outer-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.2s;
+}
+.seg-btn.active { color: var(--outer-ink); }
+.bar-link {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--outer-muted);
+  text-decoration: none;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--outer-border);
+}
+.bar-link:hover { color: var(--w-accent); border-color: var(--w-accent); }
+
+.stage {
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 18px 18px 34px;
+}
+.stage-panel { display: none; }
+.stage-panel.active { display: block; }
+
+/* ===== Custom Select (.cselect — zero native select!) ===== */
+.cselect {
+  position: relative;
+  width: 100%;
+  user-select: none;
+}
+.cselect-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px;
+  border-radius: 4px;
+  border: 1px solid var(--w-field-edge);
+  background: var(--w-card);
+  color: var(--w-text1);
+  font-size: 13.5px;
+  height: 36px;
+  cursor: pointer;
+  text-align: left;
+}
+.cselect-btn.compact {
+  height: 30px;
+  font-size: 12px;
+  padding: 0 10px;
+  background: var(--w-field-bg);
+}
+.cselect-btn.luci-select {
+  height: 38px;
+  border-radius: 4px;
+  border: 1px solid var(--a-input-border);
+  background: var(--a-card);
+  color: var(--a-ink);
+  font-size: 13px;
+}
+.cselect-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cselect-menu {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 45;
+  background: var(--w-card);
+  border: 1px solid var(--w-field-edge);
+  border-radius: 6px;
+  padding: 4px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+  max-height: 240px;
+  overflow-y: auto;
+}
+.luci-shell .cselect-menu {
+  background: var(--a-card);
+  border-color: var(--a-input-border);
+}
+.cselect.open .cselect-menu { display: block; }
+.cselect-opt {
+  padding: 7px 10px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cselect-opt:hover { background: var(--w-accent-soft); }
+.cselect-opt.selected {
+  background: var(--w-accent-soft);
+  color: var(--w-accent);
+  font-weight: 600;
+}
+
+/* =====================================================================
+ * 1. WINDOWS SRUNFUSION v1.0.0 — 1:1 Direct2D Fluent Replica
+ *    Matches login.rs, render_login.rs, fusion_view.rs, chart_view.rs,
+ *    panel_view.rs, render_panel.rs, and real snapshots.
+ * ===================================================================== */
+.win-frame {
+  max-width: 960px;
+  margin: 0 auto;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--w-win);
+  color: var(--w-text1);
+  border: 1px solid var(--w-card-edge);
+  box-shadow: var(--w-shadow);
+  position: relative;
+}
+.win-frame.wallpaper-on {
+  background:
+    linear-gradient(135deg, rgba(16, 40, 82, 0.16), rgba(32, 96, 178, 0.10)),
+    repeating-conic-gradient(#d8dee7 0% 25%, #edf1f6 0% 50%) 0 0 / 64px 64px;
+}
+html[data-mode="dark"] .win-frame.wallpaper-on {
+  background:
+    linear-gradient(135deg, rgba(18, 28, 44, 0.45), rgba(32, 54, 92, 0.35)),
+    repeating-conic-gradient(#565b63 0% 25%, #464b52 0% 50%) 0 0 / 64px 64px;
+}
+
+/* Titlebar (32px, directly on window background) */
+.win-titlebar {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 16px;
+}
+.win-title-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--w-text2);
+}
+.win-caption-btns {
+  display: flex;
+  align-items: stretch;
+  height: 32px;
+}
+.win-cap-btn {
+  width: 46px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: var(--w-text1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.win-cap-btn:hover { background: rgba(128, 128, 128, 0.16); }
+.win-cap-btn.close:hover { background: #C42B1C; color: #FFFFFF; }
+
+/* Top 5-tab nav (fusion_view.rs:259-266: x=24..w-24, 5 equal cols gap 8px) */
+.win-nav {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 24px 10px;
+}
+.win-tab {
+  position: relative;
+  height: 36px;
+  border: none;
+  background: transparent;
+  color: var(--w-text1);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+}
+.win-tab:hover { background: rgba(128, 128, 128, 0.08); }
+.win-tab.active {
+  color: var(--w-accent);
+  font-weight: 600;
+}
+.win-tab.active::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 14%;
+  right: 14%;
+  height: 2.5px;
+  border-radius: 2px;
+  background: var(--w-accent);
+}
+
+/* Main Card & Wallpaper Transparency */
+.win-body {
+  padding: 0 24px;
+  min-height: 586px;
+}
+.win-page { display: none; }
+.win-page.active { display: block; }
+.win-card {
+  background: var(--w-card);
+  border: 1px solid var(--w-card-edge);
+  border-radius: 8px;
+  padding: 18px 24px 18px;
+  min-height: 576px;
+  display: flex;
+  flex-direction: column;
+}
+.win-frame.wallpaper-on .win-card,
+.win-frame.wallpaper-on .win-panel-card {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(18px);
+}
+html[data-mode="dark"] .win-frame.wallpaper-on .win-card,
+html[data-mode="dark"] .win-frame.wallpaper-on .win-panel-card {
+  background: rgba(43, 43, 43, 0.68);
+}
+
+.win-h1 {
+  margin: 0 0 14px;
+  font-size: 22px;
+  line-height: 30px;
+  font-weight: 600;
+  color: var(--w-text1);
+}
+
+/* Form controls */
+.win-seg-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.win-seg-btn {
+  height: 36px;
+  border-radius: 4px;
+  border: 1px solid var(--w-field-edge);
+  background: var(--w-card);
+  color: var(--w-text1);
+  font-size: 13px;
+  cursor: pointer;
+}
+.win-seg-btn.active {
+  background: var(--w-accent);
+  border-color: var(--w-accent);
+  color: #FFFFFF;
+}
+.win-row-2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.win-field { margin-bottom: 14px; }
+.win-label {
+  display: block;
+  font-size: 12px;
+  color: var(--w-text2);
+  margin-bottom: 5px;
+}
+.win-input-box {
+  position: relative;
+}
+.win-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 4px;
+  border: 1px solid var(--w-field-edge);
+  background: var(--w-field-bg);
+  color: var(--w-text1);
+  font-size: 13.5px;
+  outline: none;
+}
+.win-input:focus { border-color: var(--w-accent); }
+.win-eye-btn {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--w-text3);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.win-eye-btn:hover { color: var(--w-text1); }
+
+.win-checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 4px 0 18px;
+  font-size: 13px;
+  color: var(--w-text1);
+}
+.win-checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.win-checks input[type="checkbox"] {
+  accent-color: var(--w-accent);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.win-primary-btn {
+  width: 100%;
+  height: 40px;
+  border: none;
+  border-radius: 4px;
+  background: var(--w-accent);
+  color: #FFFFFF;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.win-primary-btn:hover { background: var(--w-accent-hover); }
+.win-secondary-btn {
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 4px;
+  border: 1px solid var(--w-field-edge);
+  background: var(--w-card);
+  color: var(--w-text1);
+  font-size: 13px;
+  cursor: pointer;
+}
+.win-secondary-btn.primary {
+  background: var(--w-accent);
+  border-color: var(--w-accent);
+  color: #FFFFFF;
+}
+.win-secondary-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Split route selector in VPN page */
+.win-vpn-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.win-split-opt {
+  height: 36px;
+  border-radius: 4px;
+  border: 1px solid var(--w-field-edge);
+  background: var(--w-field-bg);
+  color: var(--w-text1);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.win-split-opt.active {
+  background: var(--w-accent-soft);
+  border-color: var(--w-accent);
+  color: var(--w-accent);
+  font-weight: 600;
+}
+
+.win-card-footline {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 14px;
+  font-size: 12px;
+  color: var(--w-text2);
+}
+.win-link {
+  color: var(--w-accent);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* Monitor Page (matches monitor-wide-navigation.png 1:1) */
+.win-mon-table-wrap {
+  border: 1px solid var(--w-card-edge);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+.win-mon-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.win-mon-table th {
+  height: 30px;
+  background: var(--w-field-bg);
+  color: var(--w-text1);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--w-card-edge);
+}
+.win-mon-table td {
+  height: 30px;
+  padding: 0 10px;
+  color: var(--w-text1);
+  border-bottom: 1px solid var(--w-card-edge);
+}
+.win-mon-table tr:last-child td { border-bottom: none; }
+.dot10 {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 8px;
+  vertical-align: -1px;
+  background: var(--w-text3);
+}
+.dot10.on { background: var(--w-dot-ok); }
+
+.win-route-box {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  height: 34px;
+  border: 1px solid var(--w-card-edge);
+  border-radius: 4px;
+  margin-bottom: 10px;
+}
+.win-route-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.win-route-cell:first-child {
+  border-right: 1px solid var(--w-card-edge);
+}
+.win-route-key { color: var(--w-text2); white-space: nowrap; }
+.win-route-val { color: var(--w-text1); }
+
+.win-scope-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+.win-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.win-metric-k { font-size: 12px; color: var(--w-text2); line-height: 20px; }
+.win-metric-v { font-size: 18px; font-weight: 700; color: var(--w-text1); line-height: 26px; font-variant-numeric: tabular-nums; }
+.win-metric-sub { font-size: 12px; color: var(--w-text2); line-height: 18px; font-variant-numeric: tabular-nums; }
+
+.win-chart-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.win-chart-plot-wrap {
+  padding: 4px 0 2px;
+}
+.win-chart-legends {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+.win-legend-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: none;
+  background: transparent;
+  padding: 3px 6px;
+  font-size: 12px;
+  color: var(--w-text1);
+  cursor: pointer;
+}
+.win-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--w-text3);
+}
+.win-card-actions {
+  margin-top: auto;
+  padding-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Logs Page (matches fusion_view.rs:672-715 — direct on window bg) */
+.win-logs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.win-logs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.win-logs-card {
+  background: var(--w-card);
+  border: 1px solid var(--w-card-edge);
+  border-radius: 8px;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+.win-logs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.win-logs-table th {
+  height: 32px;
+  background: var(--w-field-bg);
+  color: var(--w-text2);
+  font-weight: 600;
+  text-align: left;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--w-card-edge);
+}
+.win-logs-table th.center,
+.win-logs-table td.center { text-align: center; }
+.win-logs-table td {
+  height: 30px;
+  padding: 0 12px;
+  color: var(--w-text1);
+  border-bottom: 1px solid var(--w-card-edge);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 500px;
+}
+.win-logs-table tbody tr { cursor: pointer; }
+.win-logs-table tbody tr:hover { background: rgba(128, 128, 128, 0.06); }
+.win-logs-table tbody tr.selected { background: var(--w-accent-soft); }
+.lvl-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 22px;
+  border-radius: 11px;
+  font-size: 12px;
+  border: 1px solid #d7dbe1;
+  background: #ffffff;
+  color: #555a64;
+}
+.lvl-badge.success { background: #eff7f3; border-color: #a6cbb9; color: #087449; font-weight: 600; }
+.lvl-badge.warning { background: #fff8ea; border-color: #ddc28e; color: #895900; font-weight: 600; }
+.lvl-badge.error { background: #fff4f2; border-color: #eaafa8; color: #b92016; font-weight: 600; }
+html[data-mode="dark"] .lvl-badge { background: #2f333a; border-color: #5e6570; color: #d8dde4; }
+html[data-mode="dark"] .lvl-badge.success { background: #243c30; border-color: #4c7762; color: #b7ebd1; }
+html[data-mode="dark"] .lvl-badge.warning { background: #433923; border-color: #8a764d; color: #f6d799; }
+html[data-mode="dark"] .lvl-badge.error { background: #4a2c2b; border-color: #925c56; color: #ffc6be; }
+
+.win-log-detail {
+  background: var(--w-card);
+  border: 1px solid var(--w-card-edge);
+  border-radius: 8px;
+  padding: 10px 16px 12px;
+  min-height: 104px;
+}
+
+/* Settings Page (matches render_panel.rs & panel_view.rs) */
+.win-panel-wrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 576px;
+}
+.win-panel-body {
+  display: grid;
+  grid-template-columns: 156px minmax(0, 1fr);
+  gap: 14px;
+  flex: 1;
+}
+.win-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+}
+.win-side-btn {
+  position: relative;
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--w-text1);
+  font-size: 13.5px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+}
+.win-side-btn:hover { background: rgba(128, 128, 128, 0.08); }
+.win-side-btn.active {
+  background: var(--w-accent-soft);
+  color: var(--w-accent);
+  font-weight: 600;
+}
+.win-side-btn.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--w-accent);
+}
+.win-panel-card {
+  background: var(--w-card);
+  border: 1px solid var(--w-card-edge);
+  border-radius: 8px;
+  padding: 16px 20px;
+  max-height: 516px;
+  overflow-y: auto;
+}
+.win-spage { display: none; }
+.win-spage.active { display: block; }
+.win-prow {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  margin-bottom: 10px;
+}
+.win-prow-label { font-size: 13.5px; color: var(--w-text2); }
+.win-seg-inline {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 4px;
+  border: 1px solid var(--w-field-edge);
+  background: var(--w-card);
+}
+.win-seg-pill {
+  height: 30px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--w-text2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.win-seg-pill.active {
+  background: var(--w-accent);
+  color: #FFFFFF;
+}
+.win-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 13.5px;
+}
+.win-switch-track {
+  width: 40px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--w-field-edge);
+  position: relative;
+  transition: background 0.2s;
+}
+.win-switch-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--w-text2);
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  transition: transform 0.2s, background 0.2s;
+}
+.win-switch input { display: none; }
+.win-switch input:checked + .win-switch-track { background: var(--w-accent); }
+.win-switch input:checked + .win-switch-track .win-switch-thumb {
+  transform: translateX(20px);
+  background: #FFFFFF;
+}
+.win-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 4px;
+  border: 1px solid var(--w-field-edge);
+  background: var(--w-field-bg);
+}
+.win-slider-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--w-accent);
+}
+.win-panel-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0 2px;
+}
+
+/* Status Footer (30px directly on window background) */
+.win-statusbar {
+  height: 30px;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--w-text2);
+}
+.win-sb-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.win-sb-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--w-text3);
+  margin-right: 6px;
+  vertical-align: -0.5px;
+}
+.win-sb-dot.on { background: var(--w-ok); }
+
+/* =====================================================================
+ * 2. OPENWRT iStoreOS ARGON + luci-app-srunfusion 1.0.0-1
+ *    Matches media_1796416120634_fa864aca.jpg, media_1796417257697_842c5aaf.png,
+ *    media_1796417696897_6c0c42c9.jpg & status.htm strictly.
+ * ===================================================================== */
+.luci-shell {
+  max-width: 1280px;
+  margin: 0 auto;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--a-border);
+  background: var(--a-bg);
+  color: var(--a-ink);
+  box-shadow: 0 18px 46px rgba(15, 23, 42, 0.14);
+}
+.luci-shell.mobile {
+  max-width: 390px;
+  border-radius: 16px;
+  border-width: 2px;
+}
+.luci-frame {
+  display: grid;
+  grid-template-columns: 214px minmax(0, 1fr);
+  min-height: 700px;
+}
+.luci-shell.mobile .luci-frame {
+  grid-template-columns: 1fr;
+  min-height: 660px;
+}
+
+/* Argon Left Sidebar */
+.luci-sidebar {
+  background: var(--a-sidebar);
+  border-right: 1px solid var(--a-border);
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+}
+.luci-shell.mobile .luci-sidebar { display: none; }
+.argon-logo {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--a-primary);
+  padding: 4px 12px 14px;
+  letter-spacing: -0.02em;
+}
+.argon-nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 6px;
+  color: var(--a-ink2);
+  font-weight: 500;
+}
+.argon-nav-item.expanded {
+  background: var(--a-primary);
+  color: #FFFFFF;
+  font-weight: 600;
+  margin-top: 2px;
+}
+.argon-submenu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 4px 18px;
+}
+.argon-sub-item {
+  padding: 5px 10px;
+  border-radius: 5px;
+  font-size: 12.5px;
+  color: var(--a-ink2);
+}
+.argon-sub-item.active {
+  color: var(--a-primary);
+  font-weight: 700;
+  background: rgba(94, 114, 228, 0.08);
+  border-left: 2.5px solid var(--a-primary);
+}
+
+/* Argon Main Right Area + Overlapping White Header Card */
+.luci-right {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--a-bg);
+}
+.argon-top-band {
+  min-height: 76px;
+  background: var(--a-primary);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 18px 34px;
+  color: #FFFFFF;
+}
+.argon-mobile-brand {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.luci-shell.mobile .argon-top-band {
+  min-height: 68px;
+  padding: 10px 14px 30px;
+}
+.luci-shell.mobile .argon-mobile-brand { display: flex; }
+
+.luci-main {
+  padding: 0 18px 14px;
+  flex: 1;
+  min-width: 0;
+}
+.luci-shell.mobile .luci-main { padding: 0 12px 12px; }
+
+.argon-title-card {
+  position: relative;
+  z-index: 2;
+  margin-top: -22px;
+  background: var(--a-card);
+  border-radius: 6px;
+  padding: 13px 18px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--a-border);
+  margin-bottom: 10px;
+}
+.argon-title-card h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--a-ink);
+}
+
+/* Exact .srunfusion-* classes from status.htm */
+.srunfusion-page-nav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0 0 12px;
+  padding-inline: 6px;
+  background-color: var(--a-card);
+  border: 1px solid var(--a-border);
+  border-radius: 6px;
+}
+.srunfusion-nav-btn {
+  display: grid;
+  align-content: center;
+  min-height: 44px;
+  padding: 4px;
+  border: none;
+  border-bottom: 2.5px solid transparent;
+  background: transparent;
+  color: var(--a-ink2);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: center;
+}
+.srunfusion-nav-btn.active {
+  color: var(--a-primary);
+  font-weight: 600;
+  border-bottom-color: var(--a-primary);
+}
+
+.luci-page { display: none; }
+.luci-page.active { display: block; }
+
+.srunfusion-mobile-mode-bar {
+  display: none;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: var(--a-card);
+  border: 1px solid var(--a-border);
+  border-radius: 8px;
+}
+.luci-shell.mobile .srunfusion-mobile-mode-bar { display: grid; }
+.srunfusion-mobile-pills {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.srunfusion-mobile-pill {
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--a-input-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--a-ink2);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.srunfusion-mobile-pill.is-active {
+  border-color: var(--a-primary);
+  background: var(--a-pill-bg);
+  color: var(--a-pill-ink);
+  font-weight: 600;
+}
+
+.srunfusion-auth-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.luci-shell.mobile .srunfusion-auth-split { grid-template-columns: 1fr; }
+.luci-shell.mobile .srunfusion-auth-card.hidden-mobile,
+.luci-shell.mobile .srunfusion-monitor-panel.hidden-mobile { display: none; }
+
+.srunfusion-auth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 15px 16px;
+  background: var(--a-card);
+  border: 1px solid var(--a-border);
+  border-radius: 8px;
+}
+.srunfusion-auth-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--a-border);
+}
+.srunfusion-auth-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--a-ink);
+}
+.srunfusion-mode-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--a-pill-ink);
+  background: var(--a-pill-bg);
+}
+.srunfusion-mode-pill.is-online {
+  color: var(--a-ok-ink);
+  background: var(--a-ok-bg);
+}
+.srunfusion-inline-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+.luci-shell.mobile .srunfusion-inline-2 { grid-template-columns: 1fr; }
+.cbi-value-title {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--a-ink2);
+  margin-bottom: 4px;
+}
+.cbi-input-text {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 11px;
+  border-radius: 4px;
+  border: 1px solid var(--a-input-border);
+  background: var(--a-card);
+  color: var(--a-ink);
+  font-size: 13px;
+}
+.cbi-value-description {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--a-muted);
+  line-height: 1.45;
+}
+.srunfusion-basic-status {
+  margin: 2px 0;
+  color: var(--a-ink2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.srunfusion-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+.luci-shell.mobile .srunfusion-actions .cbi-button {
+  flex: 1 1 88px;
+  padding-inline: 6px;
+}
+.cbi-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 14px;
+  border-radius: 4px;
+  border: 1px solid var(--a-input-border);
+  background: var(--a-subhead);
+  color: var(--a-ink2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cbi-button-save { background: var(--a-save); border-color: var(--a-save); color: #FFFFFF; }
+.cbi-button-apply { background: var(--a-primary); border-color: var(--a-primary); color: #FFFFFF; }
+.cbi-button-reset { background: var(--a-danger); border-color: var(--a-danger); color: #FFFFFF; }
+
+/* Native <details> drawers matching status.htm */
+.srunfusion-settings {
+  padding: 10px 14px;
+  border: 1px solid var(--a-border);
+  border-radius: 7px;
+  background: var(--a-drawer-bg);
+}
+.srunfusion-shared-drawer {
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+.srunfusion-settings > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--a-ink);
+}
+.srunfusion-settings > summary::-webkit-details-marker { display: none; }
+.srunfusion-settings > summary::after {
+  content: "展开 / 收起";
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--a-muted);
+}
+.srunfusion-settings[open] > summary { margin-bottom: 12px; }
+.srunfusion-drawer-fields {
+  display: grid;
+  gap: 10px;
+}
+.srunfusion-subpanel-box {
+  padding: 9px 11px;
+  border-radius: 6px;
+  background: var(--a-subbox-bg);
+  border: 1px solid var(--a-border);
+}
+.srunfusion-subpanel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.srunfusion-subpanel-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.srunfusion-subpanel-head .srunfusion-subpanel-title { margin-bottom: 0; }
+.srunfusion-scan-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.srunfusion-scan-table th,
+.srunfusion-scan-table td {
+  padding: 6px 7px;
+  border-bottom: 1px solid var(--a-border);
+  text-align: left;
+  vertical-align: middle;
+}
+.srunfusion-scan-table tr:last-child td { border-bottom: none; }
+.srunfusion-band-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: rgba(100, 116, 139, 0.14);
+}
+.srunfusion-sig-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.srunfusion-sig-strong { background: var(--a-ok-bg); color: var(--a-ok-ink); }
+.srunfusion-sig-medium { background: var(--a-warn-bg); color: var(--a-warn-ink); }
+.srunfusion-ch-chip {
+  padding: 2px 8px;
+  border: 1px solid rgba(37, 99, 235, 0.38);
+  border-radius: 4px;
+  background: rgba(37, 99, 235, 0.08);
+  color: var(--a-ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+.srunfusion-ch-chip:hover { background: rgba(37, 99, 235, 0.16); }
+.srunfusion-wired-list, .srunfusion-channel-caps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+}
+.srunfusion-wired-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.srunfusion-shared-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.luci-shell.mobile .srunfusion-shared-grid { grid-template-columns: 1fr; }
+.srunfusion-drawer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 14px;
+  background: var(--a-card);
+  border: 1px solid var(--a-border);
+  border-radius: 7px;
+}
+.srunfusion-drawer-card h4 {
+  margin: 0;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--a-border);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Monitor & Logs Section Cards (matches media_1796417257697_842c5aaf.png & 6c0c42c9.jpg) */
+.srunfusion-section {
+  background: var(--a-card);
+  border: 1px solid var(--a-border);
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+.srunfusion-section > h3 {
+  margin: 0;
+  padding: 12px 16px;
+  background: var(--a-subhead);
+  border-bottom: 1px solid var(--a-border);
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--a-ink);
+}
+.srunfusion-log-title {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.srunfusion-monitor-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 12px 16px 0;
+  font-size: 13px;
+  color: var(--a-ink2);
+}
+.srunfusion-monitor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 16px 16px;
+}
+.luci-shell.mobile .srunfusion-monitor-grid {
+  grid-template-columns: 1fr;
+  padding: 12px;
+}
+.srunfusion-monitor-panel {
+  border: 1px solid var(--a-border);
+  border-radius: 4px;
+  background: var(--a-card);
+  overflow: hidden;
+}
+.srunfusion-monitor-panel h4 {
+  margin: 0;
+  padding: 10px 13px;
+  border-bottom: 1px solid var(--a-border);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.srunfusion-kv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.srunfusion-kv-table td {
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--a-border);
+  vertical-align: top;
+}
+.srunfusion-kv-table tr:last-child td { border-bottom: none; }
+.srunfusion-kv-table td:first-child {
+  width: 34%;
+  color: var(--a-ink2);
+}
+.srunfusion-panel-actions {
+  padding: 10px 13px 12px;
+  border-top: 1px solid var(--a-border);
+}
+.srunfusion-monitor-wide { grid-column: 1 / -1; }
+.srunfusion-sessions-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.srunfusion-sessions-table th,
+.srunfusion-sessions-table td {
+  padding: 9px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--a-border);
+}
+.srunfusion-sessions-table th {
+  font-weight: 600;
+  color: var(--a-ink2);
+}
+.luci-shell.mobile .srunfusion-sessions-table thead { display: none; }
+.luci-shell.mobile .srunfusion-sessions-table,
+.luci-shell.mobile .srunfusion-sessions-table tbody,
+.luci-shell.mobile .srunfusion-sessions-table tr {
+  display: block;
+  width: 100%;
+}
+.luci-shell.mobile .srunfusion-sessions-table th,
+.luci-shell.mobile .srunfusion-sessions-table td {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 8px;
+  padding: 7px 12px;
+}
+.luci-shell.mobile .srunfusion-sessions-table td::before {
+  content: attr(data-label);
+  color: var(--a-muted);
+  font-weight: 500;
+}
+
+.srunfusion-summary { margin: 12px 16px 4px; font-size: 13px; color: var(--a-ink); }
+.srunfusion-log-source { margin: 4px 16px 10px; font-size: 12.5px; color: var(--a-ink2); }
+.srunfusion-log-view {
+  margin: 0 16px 16px;
+  padding: 12px;
+  border-radius: 4px;
+  background: var(--a-log-bg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-x: auto;
+  max-height: 410px;
+}
+
+.argon-footer {
+  padding: 6px 18px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--a-muted);
+}
+
+/* Toast */
+.toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 90;
+  padding: 10px 15px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+  transition: opacity 0.2s, transform 0.2s;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+
+#win-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.win-mon-table-wrap,
+.win-logs-card {
+  overflow-x: auto;
+}
+
+@media (max-width: 980px) {
+  .luci-frame { grid-template-columns: 1fr; }
+  .luci-sidebar { display: none; }
+  .argon-mobile-brand { display: flex; }
+  .argon-top-band { min-height: 68px; padding: 10px 14px 30px; }
+  .srunfusion-shared-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 820px) {
+  .top-bar-inner { padding: 10px 12px; }
+  .stage { padding: 12px 10px 28px; }
+  .win-nav { padding: 8px 12px; gap: 4px; }
+  .win-tab { font-size: 12.5px; height: 34px; }
+  .win-body { padding: 0 12px; min-height: auto; }
+  .win-card { padding: 14px 14px 16px; min-height: auto; }
+  .win-panel-wrap { min-height: auto; }
+  .win-panel-body { grid-template-columns: 1fr; }
+  .win-sidebar { flex-direction: row; flex-wrap: wrap; gap: 4px; padding-top: 0; }
+  .win-side-btn { height: 32px; font-size: 12.5px; }
+  .win-panel-card { max-height: none; }
+  .win-row-2, .win-metrics-grid, .win-route-box, .win-chart-legends { grid-template-columns: 1fr; }
+  .win-route-box { height: auto; }
+  .win-route-cell { min-height: 32px; padding: 6px 10px; }
+  .win-route-cell:first-child { border-right: none; border-bottom: 1px solid var(--w-card-edge); }
+  .win-statusbar { height: auto; flex-wrap: wrap; gap: 6px; padding: 8px 14px; }
+  .srunfusion-auth-split,
+  .srunfusion-monitor-grid,
+  .srunfusion-shared-grid,
+  .srunfusion-inline-2 { grid-template-columns: 1fr; }
+  .srunfusion-mobile-mode-bar { display: grid; }
+}
+
+@media (max-width: 520px) {
+  .brand-badge span:first-child { font-size: 13px; }
+  .seg-btn { padding: 5px 8px; font-size: 12px; }
+  .win-checks, .win-seg-2, .win-vpn-split { grid-template-columns: 1fr; }
+  .win-prow { grid-template-columns: 1fr; gap: 6px; }
+  .win-sb-left { flex-wrap: wrap; gap: 8px; }
+  .win-logs-header { flex-wrap: wrap; gap: 8px; }
+}
+</style>
+</head>
+<body>
+
+<header class="top-bar">
+  <div class="top-bar-inner">
+    <div class="brand-wrap">
+      <div class="brand-badge">
+        <span>SrunFusion 全平台校园网接入套件</span>
+        <span class="brand-pill">v1.0.0 在线交互预览</span>
+      </div>
+    </div>
+    <div class="bar-controls">
+      <div class="seg-group" id="platform-seg">
+        <div class="seg-slider" id="platform-slider"></div>
+        <button type="button" class="seg-btn active" data-platform="windows">Windows 桌面端</button>
+        <button type="button" class="seg-btn" data-platform="luci">OpenWrt LuCI Web</button>
+      </div>
+      <div class="seg-group" id="viewport-seg" style="display:none">
+        <div class="seg-slider" id="viewport-slider"></div>
+        <button type="button" class="seg-btn active" data-viewport="desktop">桌面端视图</button>
+        <button type="button" class="seg-btn" data-viewport="mobile">移动端 390px</button>
+      </div>
+      <theme-button id="demo-theme-btn" value="light" size="0.82"></theme-button>
+      <a class="bar-link" href="https://github.com/shiranzby/SrunFusion" target="_blank" rel="noopener">GitHub 仓库</a>
+    </div>
+  </div>
+</header>
+
+<main class="stage">
+
+  <!-- ======================= 1. WINDOWS SRUNFUSION v1.0.0 ======================= -->
+  <section class="stage-panel active" id="panel-windows">
+    <div class="win-frame" id="win-frame">
+      <!-- Titlebar (32px, directly on window surface) -->
+      <div class="win-titlebar">
+        <div class="win-title-left">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" fill="var(--w-accent)"/>
+            <path d="M12 6a6 6 0 0 1 6 6h-2.5a3.5 3.5 0 0 0-7 0H6a6 6 0 0 1 6-6zm0 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm-4.5 5.5h9a1.5 1.5 0 0 1 0 3h-9a1.5 1.5 0 0 1 0-3z" fill="#fff"/>
+          </svg>
+          <span id="win-title-text">深澜校园网</span>
+        </div>
+        <div class="win-caption-btns">
+          <button type="button" class="win-cap-btn" title="最小化" aria-label="最小化">
+            <svg width="10" height="10" viewBox="0 0 10 10"><line x1="1" y1="5" x2="9" y2="5" stroke="currentColor" stroke-width="1.1"/></svg>
+          </button>
+          <button type="button" class="win-cap-btn" title="最大化" aria-label="最大化">
+            <svg width="10" height="10" viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>
+          </button>
+          <button type="button" class="win-cap-btn close" title="关闭" aria-label="关闭">
+            <svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" stroke-width="1.1"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Top 5-Tab Navigation (fusion_view.rs:259-266) -->
+      <nav class="win-nav" id="win-tabs">
+        <button type="button" class="win-tab active" data-wtab="campus">校园网</button>
+        <button type="button" class="win-tab" data-wtab="vpn">校外 VPN</button>
+        <button type="button" class="win-tab" data-wtab="monitor">连接监控</button>
+        <button type="button" class="win-tab" data-wtab="logs">连接日志</button>
+        <button type="button" class="win-tab" data-wtab="settings">高级设置</button>
+      </nav>
+
+      <div class="win-body">
+        <!-- TAB 1: CAMPUS LOGIN (render_login.rs) -->
+        <div class="win-page active" id="wpage-campus">
+          <div class="win-card">
+            <h1 class="win-h1">连接校园网</h1>
+            <div class="win-seg-2" id="win-mode-seg">
+              <button type="button" class="win-seg-btn" data-wmode="pppoe">PPPoE 有线</button>
+              <button type="button" class="win-seg-btn active" data-wmode="dhcp">DHCP 无线</button>
+            </div>
+            <div class="win-row-2">
+              <div class="win-field">
+                <label class="win-label" for="win-user">账号</label>
+                <input class="win-input" id="win-user" value="20260001" placeholder="学号 / 工号">
+              </div>
+              <div class="win-field">
+                <label class="win-label">身份</label>
+                <div class="cselect" id="cs-win-identity" data-value="student">
+                  <button type="button" class="cselect-btn"><span class="cselect-text">学生</span><span>▾</span></button>
+                  <div class="cselect-menu">
+                    <div class="cselect-opt selected" data-val="student">学生</div>
+                    <div class="cselect-opt" data-val="staff">教职工</div>
+                    <div class="cselect-opt" data-val="ky">科院学生</div>
+                    <div class="cselect-opt" data-val="other">其他用户</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="win-field">
+              <label class="win-label" for="win-pass">密码</label>
+              <div class="win-input-box">
+                <input class="win-input" id="win-pass" type="password" value="demo-password" placeholder="密码" style="padding-right:38px">
+                <button type="button" class="win-eye-btn" id="win-eye-btn" title="显示或隐藏密码" aria-label="显示密码">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="win-checks">
+              <label><input type="checkbox" id="win-rem" checked> 记住密码</label>
+              <label><input type="checkbox" id="win-auto"> 自动连接</label>
+            </div>
+            <button type="button" class="win-primary-btn" id="win-connect-btn">连接</button>
+            <div class="win-card-footline">
+              <span id="win-campus-hint"><i class="win-sb-dot"></i>设置已保存</span>
+              <a class="win-link" id="win-portal-link">数字资源导航</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: OFF-CAMPUS VPN (fusion_view.rs:511-581) -->
+        <div class="win-page" id="wpage-vpn">
+          <div class="win-card">
+            <div id="win-vpn-offline">
+              <h1 class="win-h1" style="margin-bottom:4px">连接校园内网</h1>
+              <div id="win-vpn-subtitle" style="font-size:13px;color:var(--w-text2);margin-bottom:14px">在校外访问校园资源，同时保留当前互联网连接</div>
+              <div class="win-field">
+                <label class="win-label" for="win-vpn-user">VPN 登录账号</label>
+                <input class="win-input" id="win-vpn-user" value="20260001@stu.nchu.edu.cn" placeholder="学号@stu.nchu.edu.cn / 工号@nchu.edu.cn">
+              </div>
+              <div class="win-field">
+                <label class="win-label" for="win-vpn-pass">统一身份认证密码</label>
+                <div class="win-input-box">
+                  <input class="win-input" id="win-vpn-pass" type="password" value="demo-vpn-pass" placeholder="请输入密码" style="padding-right:38px">
+                  <button type="button" class="win-eye-btn" aria-label="切换密码显示">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="win-checks" style="margin-bottom:12px">
+                <label><input type="checkbox" checked> 记住密码</label>
+                <label><input type="checkbox"> 自动连接</label>
+              </div>
+              <div class="win-vpn-split" id="win-vpn-split">
+                <button type="button" class="win-split-opt active" data-vpnroute="keep">保持公网访问</button>
+                <button type="button" class="win-split-opt" data-vpnroute="only">仅校园内网</button>
+              </div>
+              <button type="button" class="win-primary-btn" id="win-vpn-btn">连接 VPN</button>
+              <div style="margin-top:16px;font-size:12px;line-height:22px;color:var(--w-text2)">
+                <div style="color:var(--w-text3)">服务器：vpn.nchu.edu.cn</div>
+                <div>本机 IPv4 &nbsp;10.86.12.34</div>
+                <div>本机 IPv6 &nbsp;2409:8738:cfe:1200::a42</div>
+                <div id="win-vpn-env" style="color:var(--w-ok);font-weight:600;margin-top:2px">当前在校园网环境，可直接访问校园资源，无需 VPN</div>
+              </div>
+            </div>
+
+            <div id="win-vpn-online" style="display:none">
+              <div style="display:flex;align-items:center;gap:12px">
+                <span class="dot10 on" style="width:14px;height:14px;margin:0"></span>
+                <h1 class="win-h1" style="margin:0">校园内网已连接</h1>
+              </div>
+              <div style="padding-left:26px;font-size:14px;color:var(--w-text2);margin-bottom:14px">连接出口：WLAN (Wi-Fi) · 已接入</div>
+              <table class="win-mon-table" style="margin-bottom:14px">
+                <tbody>
+                  <tr><td style="width:120px;color:var(--w-text2)">服务器</td><td>vpn.nchu.edu.cn</td></tr>
+                  <tr><td style="color:var(--w-text2)">连接时长</td><td class="mono">00:08:42</td></tr>
+                  <tr><td style="color:var(--w-text2)">隧道地址</td><td class="mono">10.99.4.18</td></tr>
+                </tbody>
+              </table>
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 4px;border-top:1px solid var(--w-card-edge);border-bottom:1px solid var(--w-card-edge);margin-bottom:14px">
+                <span style="font-size:15px">校园资源</span>
+                <span style="font-size:13px;color:var(--w-text2)">已连接校园内网 &nbsp;›</span>
+              </div>
+              <div class="win-vpn-split">
+                <button type="button" class="win-split-opt active">保持公网访问</button>
+                <button type="button" class="win-split-opt">仅校园内网</button>
+              </div>
+              <div style="font-size:12px;color:var(--w-text2);margin-bottom:16px">沿用连接前的网络与代理规则</div>
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <div style="display:flex;gap:22px">
+                  <a class="win-link">▤ &nbsp;教务系统</a>
+                  <a class="win-link">↗ &nbsp;数字资源导航</a>
+                </div>
+                <button type="button" class="win-secondary-btn" id="win-vpn-disc-btn">断开 VPN</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: MONITOR (matches monitor-wide-navigation.png 1:1) -->
+        <div class="win-page" id="wpage-monitor">
+          <div class="win-card">
+            <h1 class="win-h1" style="margin-bottom:12px;font-size:23px">连接监控</h1>
+            <div class="win-mon-table-wrap">
+              <table class="win-mon-table">
+                <thead>
+                  <tr>
+                    <th style="width:20%">连接</th>
+                    <th style="width:38%">状态</th>
+                    <th style="width:25%">地址</th>
+                    <th style="width:17%">在线时长</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><i class="dot10" id="win-mon-wired-dot"></i>有线 PPPoE</td>
+                    <td id="win-mon-wired-st">未连接</td>
+                    <td id="win-mon-wired-ip">—</td>
+                    <td id="win-mon-wired-tm">—</td>
+                  </tr>
+                  <tr>
+                    <td><i class="dot10 on" id="win-mon-wifi-dot"></i>无线 Wi-Fi</td>
+                    <td id="win-mon-wifi-st">已认证 (NCHU_Wireless)</td>
+                    <td id="win-mon-wifi-ip">10.86.12.34</td>
+                    <td id="win-mon-wifi-tm">01:24:18</td>
+                  </tr>
+                  <tr>
+                    <td><i class="dot10" id="win-mon-vpn-dot"></i>学校 VPN</td>
+                    <td id="win-mon-vpn-st">未连接</td>
+                    <td id="win-mon-vpn-ip">—</td>
+                    <td id="win-mon-vpn-tm">—</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="win-route-box">
+              <div class="win-route-cell">
+                <span class="win-route-key">互联网出口</span>
+                <span class="win-route-val" id="win-mon-egress">当前系统网络</span>
+              </div>
+              <div class="win-route-cell">
+                <span class="win-route-key">校园资源</span>
+                <span class="win-route-val" id="win-mon-campus">已连接校园内网</span>
+              </div>
+            </div>
+
+            <div class="win-scope-bar">
+              <strong style="color:var(--w-text1)">统计范围</strong>
+              <div class="cselect" id="cs-win-scope" data-value="wifi" style="width:128px">
+                <button type="button" class="cselect-btn compact"><span class="cselect-text">WiFi</span><span>▾</span></button>
+                <div class="cselect-menu">
+                  <div class="cselect-opt selected" data-val="wifi">WiFi</div>
+                  <div class="cselect-opt" data-val="wired">有线</div>
+                  <div class="cselect-opt" data-val="vpn">VPN 隧道</div>
+                </div>
+              </div>
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;color:var(--w-text1)">
+                <input type="checkbox" id="win-inc-vpn" style="accent-color:var(--w-accent)"> 统计VPN
+              </label>
+              <span style="color:var(--w-text3);font-size:11px">已采样 01:24:18</span>
+            </div>
+
+            <div class="win-metrics-grid">
+              <div>
+                <div class="win-metric-k">下载速度</div>
+                <div class="win-metric-v" id="win-dl-now">1.42 MB/s</div>
+                <div class="win-metric-sub">峰值 4.86 MB/s</div>
+                <div class="win-metric-sub">平均 1.15 MB/s</div>
+              </div>
+              <div>
+                <div class="win-metric-k">上传速度</div>
+                <div class="win-metric-v" id="win-ul-now">186.0 KB/s</div>
+                <div class="win-metric-sub">峰值 640.0 KB/s</div>
+                <div class="win-metric-sub">平均 142.0 KB/s</div>
+              </div>
+              <div>
+                <div class="win-metric-k">本次下载</div>
+                <div class="win-metric-v" id="win-dl-sum">1.28 GB</div>
+                <div class="win-metric-sub">1.28 GB</div>
+              </div>
+              <div>
+                <div class="win-metric-k">本次上传</div>
+                <div class="win-metric-v" id="win-ul-sum">142.0 MB</div>
+                <div class="win-metric-sub">142.0 MB</div>
+              </div>
+            </div>
+
+            <div class="win-chart-controls">
+              <div class="cselect" id="cs-win-period" data-value="sec" style="width:196px">
+                <button type="button" class="cselect-btn compact"><span class="cselect-text">近60秒 · 实时速度</span><span>▾</span></button>
+                <div class="cselect-menu">
+                  <div class="cselect-opt selected" data-val="sec">近60秒 · 实时速度</div>
+                  <div class="cselect-opt" data-val="min">近60分钟 · 分钟流量</div>
+                  <div class="cselect-opt" data-val="hour">近24小时 · 小时流量</div>
+                </div>
+              </div>
+              <div class="cselect" id="cs-win-metric" data-value="peak" style="width:168px">
+                <button type="button" class="cselect-btn compact"><span class="cselect-text">速度：峰值</span><span>▾</span></button>
+                <div class="cselect-menu">
+                  <div class="cselect-opt selected" data-val="peak">速度：峰值</div>
+                  <div class="cselect-opt" data-val="mean">速度：平均</div>
+                  <div class="cselect-opt" data-val="both">速度：峰值 + 平均</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="win-chart-plot-wrap">
+              <canvas id="win-chart" width="860" height="156" style="width:100%;height:156px;display:block"></canvas>
+              <div class="win-chart-legends">
+                <button type="button" class="win-legend-btn" id="leg-flow" style="color:var(--w-text3)"><span class="win-legend-dot"></span>小时流量</button>
+                <button type="button" class="win-legend-btn" id="leg-down"><span class="win-legend-dot" style="background:var(--w-chart-down);border-color:var(--w-chart-down)"></span>下载速度</button>
+                <button type="button" class="win-legend-btn" id="leg-up"><span class="win-legend-dot" style="background:var(--w-chart-up);border-color:var(--w-chart-up)"></span>上传速度</button>
+              </div>
+            </div>
+
+            <div class="win-card-actions">
+              <div style="display:flex;gap:22px">
+                <a class="win-link">教务系统</a>
+                <a class="win-link">数字资源导航</a>
+              </div>
+              <button type="button" class="win-secondary-btn" id="win-mon-vpn-btn" disabled>断开 VPN</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: LOGS (fusion_view.rs:672-715 — direct 2 cards on window bg) -->
+        <div class="win-page" id="wpage-logs">
+          <div class="win-logs-header">
+            <h1 class="win-h1" style="margin:0;font-size:23px">连接日志</h1>
+            <div style="display:flex;gap:8px">
+              <button type="button" class="win-secondary-btn" id="win-copy-log">复制所选</button>
+              <button type="button" class="win-secondary-btn primary" id="win-export-log">导出脱敏日志</button>
+            </div>
+          </div>
+          <div class="win-logs-toolbar">
+            <span>来源</span>
+            <div class="cselect" id="cs-win-logsource" data-value="all" style="width:104px">
+              <button type="button" class="cselect-btn compact" style="height:34px"><span class="cselect-text">全部来源</span><span>▾</span></button>
+              <div class="cselect-menu">
+                <div class="cselect-opt selected" data-val="all">全部来源</div>
+                <div class="cselect-opt" data-val="有线">有线</div>
+                <div class="cselect-opt" data-val="无线">无线</div>
+                <div class="cselect-opt" data-val="VPN">VPN</div>
+                <div class="cselect-opt" data-val="应用">应用</div>
+              </div>
+            </div>
+            <span>级别</span>
+            <div class="cselect" id="cs-win-loglvl" data-value="all" style="width:98px">
+              <button type="button" class="cselect-btn compact" style="height:34px"><span class="cselect-text">全部级别</span><span>▾</span></button>
+              <div class="cselect-menu">
+                <div class="cselect-opt selected" data-val="all">全部级别</div>
+                <div class="cselect-opt" data-val="info">info</div>
+                <div class="cselect-opt" data-val="success">success</div>
+                <div class="cselect-opt" data-val="warning">warning</div>
+                <div class="cselect-opt" data-val="error">error</div>
+              </div>
+            </div>
+            <input class="win-input" id="win-log-search" placeholder="搜索日志" style="flex:1;min-width:160px;height:34px">
+            <button type="button" class="win-secondary-btn" id="win-log-follow">暂停跟随</button>
+          </div>
+          <div class="win-logs-card">
+            <table class="win-logs-table" id="win-logs-table">
+              <thead>
+                <tr>
+                  <th style="width:128px">时间</th>
+                  <th style="width:88px">来源</th>
+                  <th class="center" style="width:100px">级别</th>
+                  <th>信息</th>
+                </tr>
+              </thead>
+              <tbody id="win-logs-tbody"></tbody>
+            </table>
+          </div>
+          <div class="win-log-detail">
+            <div style="display:flex;align-items:baseline;gap:16px;margin-bottom:6px">
+              <strong style="font-size:16px">日志详情</strong>
+              <span id="win-log-meta" style="font-size:12px;color:var(--w-text3)">无线 · 05:38:14 · success</span>
+            </div>
+            <div id="win-log-msg" style="font-size:13px;line-height:1.6;color:var(--w-text1)">[Portal] 登录成功：已分配地址 10.86.12.34，校园资源 HTTP 200 可访问。</div>
+          </div>
+        </div>
+
+        <!-- TAB 5: SETTINGS (render_panel.rs & panel_view.rs 6-tab layout) -->
+        <div class="win-page" id="wpage-settings">
+          <div class="win-panel-wrap">
+            <div class="win-panel-body">
+              <aside class="win-sidebar" id="win-side-tabs">
+                <button type="button" class="win-side-btn active" data-stab="0">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
+                  <span>校园网络</span>
+                </button>
+                <button type="button" class="win-side-btn" data-stab="1">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3.5 9h17M3.5 15h17M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+                  <span>VPN 与分流</span>
+                </button>
+                <button type="button" class="win-side-btn" data-stab="2">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v9M18.4 6.6a9 9 0 1 1-12.8 0"/></svg>
+                  <span>启动与退出</span>
+                </button>
+                <button type="button" class="win-side-btn" data-stab="3">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+                  <span>时间设置</span>
+                </button>
+                <button type="button" class="win-side-btn" data-stab="4">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+                  <span>外观设置</span>
+                </button>
+                <button type="button" class="win-side-btn" data-stab="5">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/></svg>
+                  <span>关于</span>
+                </button>
+              </aside>
+
+              <div class="win-panel-card">
+                <!-- Setting 0: 校园网络 -->
+                <div class="win-spage active" id="wspage-0">
+                  <div class="win-prow"><div class="win-prow-label">默认认证</div><div class="win-seg-inline"><button type="button" class="win-seg-pill">PPPoE 有线</button><button type="button" class="win-seg-pill active">DHCP 无线</button></div></div>
+                  <div class="win-prow"><div class="win-prow-label">Wi-Fi 名称</div><input class="win-input" value="NCHU_Wireless"></div>
+                  <div class="win-prow"><div class="win-prow-label">认证服务器</div><input class="win-input" value="10.1.88.4"></div>
+                  <div class="win-prow"><div class="win-prow-label">宽带连接名</div><input class="win-input" value="校园网"></div>
+                  <div class="win-prow"><div class="win-prow-label">DNS1</div><input class="win-input" value="10.1.1.1"></div>
+                  <div class="win-prow"><div class="win-prow-label">DNS2</div><input class="win-input" value="8.8.8.8"></div>
+                  <div class="win-prow"><div class="win-prow-label">用户域名</div><input class="win-input" value="@nchu"></div>
+                  <div class="win-prow">
+                    <div class="win-prow-label">无线网卡</div>
+                    <div class="cselect" id="cs-win-nic" data-value="auto">
+                      <button type="button" class="cselect-btn"><span class="cselect-text">自动 · WLAN · NCHU_Wireless · 10.86.12.34</span><span>▾</span></button>
+                      <div class="cselect-menu">
+                        <div class="cselect-opt selected" data-val="auto">自动 · WLAN · NCHU_Wireless · 10.86.12.34</div>
+                        <div class="cselect-opt" data-val="wlan">已指定 · WLAN · Intel Wi-Fi 6 · 10.86.12.34</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <!-- Setting 1: VPN 与分流 -->
+                <div class="win-spage" id="wspage-1">
+                  <div class="win-prow"><div class="win-prow-label">服务器地址</div><input class="win-input" value="vpn.nchu.edu.cn"></div>
+                  <div class="win-prow"><div class="win-prow-label">连接出口</div><input class="win-input" value="自动 · 当前互联网出口" readonly></div>
+                  <div class="win-prow"><div class="win-prow-label">本机代理端口</div><input class="win-input" value="10808"></div>
+                  <div class="win-prow"><div class="win-prow-label">保留已有代理</div><label class="win-switch"><input type="checkbox" checked><span class="win-switch-track"><span class="win-switch-thumb"></span></span><span>已启用</span></label></div>
+                  <div class="win-prow"><div class="win-prow-label">记住 VPN 密码</div><label class="win-switch"><input type="checkbox" checked><span class="win-switch-track"><span class="win-switch-thumb"></span></span><span>已启用</span></label></div>
+                  <div class="win-prow"><div class="win-prow-label">断线自动重连</div><label class="win-switch"><input type="checkbox"><span class="win-switch-track"><span class="win-switch-thumb"></span></span><span>已关闭</span></label></div>
+                </div>
+                <!-- Setting 2: 启动与退出 -->
+                <div class="win-spage" id="wspage-2">
+                  <div class="win-prow"><div class="win-prow-label">开机启动</div><label class="win-switch"><input type="checkbox"><span class="win-switch-track"><span class="win-switch-thumb"></span></span><span>已关闭</span></label></div>
+                  <div class="win-prow"><div class="win-prow-label">静默启动</div><label class="win-switch"><input type="checkbox"><span class="win-switch-track"><span class="win-switch-thumb"></span></span><span>已关闭</span></label></div>
+                  <div class="win-prow"><div class="win-prow-label">启动后自动连接</div><div class="win-seg-inline"><button type="button" class="win-seg-pill active">无</button><button type="button" class="win-seg-pill">仅校园网</button><button type="button" class="win-seg-pill">仅 VPN</button><button type="button" class="win-seg-pill">全部</button></div></div>
+                  <div class="win-prow"><div class="win-prow-label">隐藏到托盘</div><label class="win-switch"><input type="checkbox" checked><span class="win-switch-track"><span class="win-switch-thumb"></span></span><span>隐藏到托盘并保持连接</span></label></div>
+                  <div class="win-prow"><div class="win-prow-label">认证后退出</div><label class="win-switch"><input type="checkbox"><span class="win-switch-track"><span class="win-switch-thumb"></span></span><span>已关闭</span></label></div>
+                </div>
+                <!-- Setting 3: 时间设置 -->
+                <div class="win-spage" id="wspage-3">
+                  <div class="win-prow"><div class="win-prow-label">启用自动校时</div><label class="win-switch"><input type="checkbox" checked><span class="win-switch-track"><span class="win-switch-thumb"></span></span><span>已启用</span></label></div>
+                  <div class="win-prow"><div class="win-prow-label">取时方式</div><div class="win-seg-inline"><button type="button" class="win-seg-pill active">HTTP</button><button type="button" class="win-seg-pill">NTP</button></div></div>
+                  <div class="win-prow"><div class="win-prow-label">取时地址</div><input class="win-input" value="http://10.1.88.4/"></div>
+                  <div class="win-prow"><div class="win-prow-label">NTP 服务器</div><input class="win-input" value="10.1.1.1"></div>
+                  <div class="win-prow"><div class="win-prow-label">自动周期</div><div class="win-seg-inline"><button type="button" class="win-seg-pill">1 小时</button><button type="button" class="win-seg-pill active">6 小时</button><button type="button" class="win-seg-pill">24 小时</button><button type="button" class="win-seg-pill">7 天</button></div></div>
+                  <div class="win-prow"><div class="win-prow-label">开机校时</div><div class="win-seg-inline"><button type="button" class="win-seg-pill">不写入</button><button type="button" class="win-seg-pill active">注册表</button><button type="button" class="win-seg-pill">计划任务</button></div></div>
+                </div>
+                <!-- Setting 4: 外观设置 -->
+                <div class="win-spage" id="wspage-4">
+                  <div class="win-prow"><div class="win-prow-label">风格</div><div class="win-seg-inline"><button type="button" class="win-seg-pill">纯色</button><button type="button" class="win-seg-pill">亚克力</button><button type="button" class="win-seg-pill active">Mica</button><button type="button" class="win-seg-pill">Mica Alt</button></div></div>
+                  <div class="win-prow"><div class="win-prow-label">主题</div><div class="win-seg-inline" id="win-theme-pills"><button type="button" class="win-seg-pill" data-wt="light">浅色</button><button type="button" class="win-seg-pill" data-wt="dark">深色</button><button type="button" class="win-seg-pill">跟随系统</button></div></div>
+                  <div class="win-prow"><div class="win-prow-label">软件名称</div><input class="win-input" id="win-title-inp" value="深澜校园网"></div>
+                  <div class="win-prow"><div class="win-prow-label">背景穿透</div><label class="win-switch"><input type="checkbox" id="win-wallpaper-chk"><span class="win-switch-track"><span class="win-switch-thumb"></span></span><span id="win-wallpaper-state">已关闭</span></label></div>
+                  <div class="win-prow"><div class="win-prow-label">文字颜色</div><div class="win-seg-inline"><button type="button" class="win-seg-pill">黑色</button><button type="button" class="win-seg-pill active">白色</button></div></div>
+                  <div class="win-prow"><div class="win-prow-label">登录区模糊</div><div class="win-slider-row"><input type="range" min="0" max="100" value="35"><span class="mono" style="font-size:12px;width:32px;text-align:right">35%</span></div></div>
+                  <div class="win-prow"><div class="win-prow-label">登录区遮罩</div><div class="win-slider-row"><input type="range" min="0" max="100" value="68"><span class="mono" style="font-size:12px;width:32px;text-align:right">68%</span></div></div>
+                  <div class="win-prow"><div class="win-prow-label">背景模糊</div><div class="win-slider-row"><input type="range" min="0" max="100" value="24"><span class="mono" style="font-size:12px;width:32px;text-align:right">24%</span></div></div>
+                </div>
+                <!-- Setting 5: 关于 -->
+                <div class="win-spage" id="wspage-5">
+                  <div style="font-size:24px;font-weight:700;margin:8px 0 24px">SrunFusion v1.0.0</div>
+                  <div class="win-prow"><div class="win-prow-label">作者</div><div style="font-size:16px;font-weight:600">shiran</div></div>
+                  <div class="win-prow"><div class="win-prow-label">技术栈</div><div style="font-size:16px;font-weight:600">Rust / Win32 / Direct2D</div></div>
+                  <div style="margin-top:14px;padding:10px 14px;border-radius:4px;border:1px solid var(--w-field-edge);background:var(--w-card)">
+                    <div style="font-size:12px;color:var(--w-text2);margin-bottom:4px">项目仓库</div>
+                    <a class="win-link" href="https://github.com/shiranzby/SrunFusion" target="_blank" rel="noopener">https://github.com/shiranzby/SrunFusion</a>
+                  </div>
+                  <div class="win-prow" style="margin-top:16px"><div class="win-prow-label">开源协议</div><div style="font-size:14px;font-weight:500">CC BY-NC-SA 4.0（非商用 · 须署名）</div></div>
+                </div>
+              </div>
+            </div>
+            <div class="win-panel-footer">
+              <button type="button" class="win-secondary-btn" id="win-set-reset">恢复本页默认</button>
+              <div style="display:flex;gap:8px">
+                <button type="button" class="win-secondary-btn" id="win-set-back">取消</button>
+                <button type="button" class="win-secondary-btn primary" id="win-set-save">保存设置</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer Strip (fusion_view.rs:423-440) -->
+      <div class="win-statusbar">
+        <div class="win-sb-left">
+          <span id="win-sb-wired"><i class="win-sb-dot"></i>有线 未连接</span>
+          <span id="win-sb-wifi"><i class="win-sb-dot on"></i>Wi-Fi 已连接</span>
+          <span id="win-sb-vpn"><i class="win-sb-dot"></i>VPN 未连接</span>
+        </div>
+        <div id="win-sb-speed">下载：1.42 MB/s &nbsp;1.28 GB &nbsp;&nbsp;上传：186.0 KB/s &nbsp;142.0 MB</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= 2. OPENWRT iStoreOS ARGON + LUCI ======================= -->
+  <section class="stage-panel" id="panel-luci">
+    <div class="luci-shell" id="luci-shell">
+      <div class="luci-frame">
+        <!-- Left Sidebar (iStoreOS Argon) -->
+        <aside class="luci-sidebar">
+          <div class="argon-logo">iStoreOS</div>
+          <div class="argon-nav-item"><span>首页</span><span>›</span></div>
+          <div class="argon-nav-item"><span>网络向导</span><span>›</span></div>
+          <div class="argon-nav-item"><span>状态</span><span>›</span></div>
+          <div class="argon-nav-item"><span>移动网络</span><span>›</span></div>
+          <div class="argon-nav-item"><span>系统</span><span>›</span></div>
+          <div class="argon-nav-item"><span>iStore</span><span>›</span></div>
+          <div class="argon-nav-item expanded"><span>服务</span><span>⌄</span></div>
+          <div class="argon-submenu">
+            <div class="argon-sub-item">DDNSTO 远程控制</div>
+            <div class="argon-sub-item">MosDNS</div>
+            <div class="argon-sub-item">Lucky</div>
+            <div class="argon-sub-item active">SrunFusion 校园网</div>
+            <div class="argon-sub-item">KMS 服务器</div>
+          </div>
+          <div class="argon-nav-item"><span>网络存储</span><span>›</span></div>
+        </aside>
+
+        <!-- Right Main Content Area -->
+        <div class="luci-right">
+          <div class="argon-top-band">
+            <div class="argon-mobile-brand"><span>☰</span><span>iStoreOS</span></div>
+            <div style="font-size:12px;opacity:.92;margin-left:auto">Go 原生内核 v1.0.0 · luci-app-srunfusion 1.0.0-1</div>
+          </div>
+
+          <div class="luci-main">
+            <div class="argon-title-card">
+              <h2>SrunFusion 校园网</h2>
+            </div>
+
+            <nav class="srunfusion-page-nav" id="luci-tabs">
+              <button type="button" class="srunfusion-nav-btn active" data-ltab="network">校园网络</button>
+              <button type="button" class="srunfusion-nav-btn" data-ltab="monitor">连接监控</button>
+              <button type="button" class="srunfusion-nav-btn" data-ltab="logs">连接日志</button>
+            </nav>
+
+            <!-- LUCI TAB 1: NETWORK (exact status.htm:1210-1820) -->
+            <div class="luci-page active" id="lpage-network">
+              <div class="srunfusion-mobile-mode-bar" id="luci-mobile-auth-sw">
+                <div class="srunfusion-mobile-pills">
+                  <button type="button" class="srunfusion-mobile-pill is-active" data-lcol="wifi">无线认证</button>
+                  <button type="button" class="srunfusion-mobile-pill" data-lcol="pppoe">有线认证</button>
+                </div>
+              </div>
+
+              <div class="srunfusion-auth-split">
+                <!-- Left Card: Wireless -->
+                <section class="srunfusion-auth-card" id="lcol-wifi">
+                  <div class="srunfusion-auth-header">
+                    <h3>无线认证（DHCP + Portal）</h3>
+                    <span class="srunfusion-mode-pill" id="luci-wifi-badge">服务已停止</span>
+                  </div>
+                  <div class="srunfusion-inline-2">
+                    <div>
+                      <label class="cbi-value-title" for="luci-wifi-user">无线学号 / 工号</label>
+                      <input class="cbi-input-text" id="luci-wifi-user" value="20260001@stu.nchu.edu.cn">
+                    </div>
+                    <div>
+                      <label class="cbi-value-title" for="luci-wifi-pwd">无线密码</label>
+                      <input class="cbi-input-text" id="luci-wifi-pwd" type="password" placeholder="留空保留已保存密码">
+                    </div>
+                  </div>
+                  <p class="srunfusion-basic-status">
+                    SSID：<strong>NCHU_Wireless</strong> · 接口自动优先可扫到校园网的 2.4 GHz（推荐：ath1）· 已扫到 3 个接入点（2.4 GHz 信道 5 / -68 dBm）
+                  </p>
+                  <div class="srunfusion-actions">
+                    <button type="button" class="cbi-button cbi-button-save" id="luci-wifi-save">保存无线设置</button>
+                    <button type="button" class="cbi-button cbi-button-apply" id="luci-wifi-conn">连接无线</button>
+                    <button type="button" class="cbi-button cbi-button-reset" id="luci-wifi-stop">断开无线</button>
+                  </div>
+
+                  <details class="srunfusion-settings srunfusion-col-drawer" id="srunfusion-wifi-advanced-drawer">
+                    <summary>无线高级设置</summary>
+                    <div class="srunfusion-drawer-fields">
+                      <div>
+                        <label class="cbi-value-title">Wi-Fi 接口</label>
+                        <div class="cselect" id="cs-luci-wifi-iface" data-value="auto">
+                          <button type="button" class="cselect-btn luci-select"><span class="cselect-text">自动选择（优先能扫到校园网的 2.4 GHz STA） · ath1</span><span>▾</span></button>
+                          <div class="cselect-menu">
+                            <div class="cselect-opt selected" data-val="auto">自动选择（优先能扫到校园网的 2.4 GHz STA） · ath1</div>
+                            <div class="cselect-opt" data-val="ath1">ath1 · 2.4 GHz · 当前承载 AP · 已扫到校园网 -68 dBm</div>
+                            <div class="cselect-opt" data-val="ath2">ath2 · 5 GHz · 当前承载 AP · 已扫到校园网 -74 dBm</div>
+                            <div class="cselect-opt" data-val="wifi0">wifi0 · 5 GHz · 空闲射频</div>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="srunfusion-inline-2">
+                        <div>
+                          <label class="cbi-value-title">校园 Wi-Fi SSID</label>
+                          <input class="cbi-input-text" value="NCHU_Wireless">
+                        </div>
+                        <div>
+                          <label class="cbi-value-title" for="luci-pref-ch">主动指定信道</label>
+                          <input class="cbi-input-text" id="luci-pref-ch" placeholder="留空自动，例如 5 或 153">
+                        </div>
+                      </div>
+                      <label style="display:flex;align-items:center;gap:7px;font-size:13px">
+                        <input type="checkbox" id="luci-ch-strict"> 严格锁定指定信道（仅在指定信道内扫描与关联）
+                      </label>
+                      <div class="srunfusion-subpanel-box">
+                        <div class="srunfusion-subpanel-head">
+                          <p class="srunfusion-subpanel-title">可扫描到的校园网信道与信号（NCHU_Wireless）</p>
+                          <button type="button" class="srunfusion-ch-chip">重新扫描</button>
+                        </div>
+                        <table class="srunfusion-scan-table">
+                          <thead><tr><th>接口</th><th>频段</th><th>信道（点击填入）</th><th>最强信号</th></tr></thead>
+                          <tbody>
+                            <tr><td><strong>ath1</strong></td><td><span class="srunfusion-band-tag">2.4 GHz</span></td><td><button type="button" class="srunfusion-ch-chip" data-fill-channel="5">信道 5 · -68 dBm</button> <button type="button" class="srunfusion-ch-chip" data-fill-channel="1">信道 1 · -79 dBm</button></td><td><span class="srunfusion-sig-tag srunfusion-sig-strong">-68 dBm</span></td></tr>
+                            <tr><td><strong>ath2</strong></td><td><span class="srunfusion-band-tag">5 GHz</span></td><td><button type="button" class="srunfusion-ch-chip" data-fill-channel="149">信道 149 · -74 dBm</button></td><td><span class="srunfusion-sig-tag srunfusion-sig-medium">-74 dBm</span></td></tr>
+                            <tr><td><strong>wifi0</strong></td><td><span class="srunfusion-band-tag">5 GHz</span></td><td><span style="color:var(--a-muted)">暂未扫到</span></td><td><span style="color:var(--a-muted)">—</span></td></tr>
+                          </tbody>
+                        </table>
+                        <span class="cbi-value-description">已对本机全部无线接口过滤校园网 SSID，按接口与信道高密度汇总；点击信道可直接填入“主动指定信道”。</span>
+                      </div>
+                      <div class="srunfusion-subpanel-box">
+                        <p class="srunfusion-subpanel-title">本机无线射频实际支持信道</p>
+                        <ul class="srunfusion-channel-caps">
+                          <li><span class="srunfusion-band-tag">5 GHz</span> <strong>phy2</strong> [ath2(AP)]: 36, 40, 44, 48, 52, 56, 60, 64, 149, 153, 157, 161, 165</li>
+                          <li><span class="srunfusion-band-tag">2.4 GHz</span> <strong>phy1</strong> [ath1(AP)]: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11</li>
+                          <li><span class="srunfusion-band-tag">5 GHz</span> <strong>phy0</strong> [wifi0(AP)]: 36, 40, 44, 48, 52, 56, 60, 64, 149, 153, 157, 161, 165</li>
+                        </ul>
+                      </div>
+                    </div>
+                  </details>
+                </section>
+
+                <!-- Right Card: Wired -->
+                <section class="srunfusion-auth-card hidden-mobile" id="lcol-pppoe">
+                  <div class="srunfusion-auth-header">
+                    <h3>有线认证（PPPoE）</h3>
+                    <span class="srunfusion-mode-pill is-online" id="luci-wired-badge">已连接</span>
+                  </div>
+                  <div class="srunfusion-inline-2">
+                    <div>
+                      <label class="cbi-value-title" for="luci-wired-user">有线学号 / 工号</label>
+                      <input class="cbi-input-text" id="luci-wired-user" value="20260001@stu.nchu.edu.cn">
+                    </div>
+                    <div>
+                      <label class="cbi-value-title" for="luci-wired-pwd">有线密码</label>
+                      <input class="cbi-input-text" id="luci-wired-pwd" type="password" placeholder="留空保留已保存密码">
+                    </div>
+                  </div>
+                  <p class="srunfusion-basic-status">
+                    默认接口：<strong>自动感应</strong> · 当前检测到 <strong>eth0（1000 Mb/s · 已接通）</strong> · 已配置 1 条线路
+                  </p>
+                  <div class="srunfusion-actions">
+                    <button type="button" class="cbi-button cbi-button-save" id="luci-wired-save">保存有线设置</button>
+                    <button type="button" class="cbi-button cbi-button-apply" id="luci-wired-conn">连接有线</button>
+                    <button type="button" class="cbi-button cbi-button-reset" id="luci-wired-stop">断开有线</button>
+                  </div>
+
+                  <details class="srunfusion-settings srunfusion-col-drawer" id="srunfusion-wired-advanced-drawer">
+                    <summary>有线高级设置（含双口聚合）</summary>
+                    <div class="srunfusion-drawer-fields">
+                      <div class="srunfusion-subpanel-box">
+                        <div class="srunfusion-subpanel-head">
+                          <p class="srunfusion-subpanel-title">已配置有线线路（支持双口分别认证聚合）</p>
+                          <button type="button" class="srunfusion-ch-chip" id="luci-add-line">＋ 新建第二条线路</button>
+                        </div>
+                        <ul class="srunfusion-wired-list">
+                          <li class="srunfusion-wired-item">
+                            <button type="button" class="srunfusion-ch-chip">编辑 20260001@stu.nchu.edu.cn</button>
+                            <span class="srunfusion-band-tag">继承全局接口</span>
+                            <span style="color:var(--a-muted)">权重 1</span>
+                            <span class="srunfusion-sig-tag srunfusion-sig-strong">启用</span>
+                          </li>
+                        </ul>
+                      </div>
+                      <div class="srunfusion-inline-2">
+                        <div>
+                          <label class="cbi-value-title">当前编辑线路</label>
+                          <div class="cselect" id="cs-luci-line" data-value="p1">
+                            <button type="button" class="cselect-btn luci-select"><span class="cselect-text">20260001@stu.nchu.edu.cn · 主线</span><span>▾</span></button>
+                            <div class="cselect-menu">
+                              <div class="cselect-opt selected" data-val="p1">20260001@stu.nchu.edu.cn · 主线</div>
+                              <div class="cselect-opt" data-val="__new__">新建第二条 PPPoE 线路</div>
+                            </div>
+                          </div>
+                        </div>
+                        <div>
+                          <label class="cbi-value-title">此线路绑定物理网口</label>
+                          <div class="cselect" id="cs-luci-phy" data-value="inherit">
+                            <button type="button" class="cselect-btn luci-select"><span class="cselect-text">继承全局默认有线接口</span><span>▾</span></button>
+                            <div class="cselect-menu">
+                              <div class="cselect-opt selected" data-val="inherit">继承全局默认有线接口</div>
+                              <div class="cselect-opt" data-val="eth0">eth0（1000 Mb/s · 已接通）</div>
+                              <div class="cselect-opt" data-val="eth3">eth3（USB · 1000 Mb/s · 未接网线）</div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="srunfusion-subpanel-box">
+                        <p class="srunfusion-subpanel-title">本机物理网口与载波状态</p>
+                        <ul class="srunfusion-wired-list">
+                          <li class="srunfusion-wired-item"><strong>eth0</strong> <span class="srunfusion-sig-tag srunfusion-sig-strong">已接通 · 1000 Mb/s</span></li>
+                          <li class="srunfusion-wired-item"><strong>eth3</strong> <span class="srunfusion-band-tag">USB</span> <span style="color:var(--a-muted)">未接网线</span></li>
+                        </ul>
+                        <span class="cbi-value-description">双口聚合用法：两个墙上网口接路由器两个有线口并分别绑定不同物理网口，开启下方“多链路分流聚合加速”即可叠加带宽。</span>
+                      </div>
+                    </div>
+                  </details>
+                </section>
+              </div>
+
+              <!-- Global Shared Drawer -->
+              <details class="srunfusion-settings srunfusion-shared-drawer" id="srunfusion-shared-advanced-drawer">
+                <summary>全局高级设置（多链路聚合、IPv6 与时间）</summary>
+                <div class="srunfusion-shared-grid">
+                  <section class="srunfusion-drawer-card">
+                    <h4>连接策略与多链路聚合</h4>
+                    <label style="display:flex;align-items:center;gap:7px;font-size:13px"><input type="checkbox" checked> 双链路并行在线（无线 + 有线）</label>
+                    <label style="display:flex;align-items:center;gap:7px;font-size:13px"><input type="checkbox" checked> 启用多链路负载均衡</label>
+                    <div>
+                      <label class="cbi-value-title">负载均衡策略</label>
+                      <div class="cselect" id="cs-luci-lb" data-value="primary">
+                        <button type="button" class="cselect-btn luci-select"><span class="cselect-text">主线优先（primary）</span><span>▾</span></button>
+                        <div class="cselect-menu">
+                          <div class="cselect-opt" data-val="round_robin">轮询（round_robin · 推荐）</div>
+                          <div class="cselect-opt" data-val="balanced">按权重分配（balanced）</div>
+                          <div class="cselect-opt" data-val="equal">等概率均分（equal）</div>
+                          <div class="cselect-opt selected" data-val="primary">主线优先（primary）</div>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                  <section class="srunfusion-drawer-card">
+                    <h4>IPv6 共享（PD / NAT66）</h4>
+                    <div>
+                      <label class="cbi-value-title">IPv6 共享模式</label>
+                      <div class="cselect" id="cs-luci-v6" data-value="auto">
+                        <button type="button" class="cselect-btn luci-select"><span class="cselect-text">启用：PD 优先，无 PD 时 NAT66</span><span>▾</span></button>
+                        <div class="cselect-menu">
+                          <div class="cselect-opt selected" data-val="auto">启用：PD 优先，无 PD 时 NAT66</div>
+                          <div class="cselect-opt" data-val="pd">仅使用 IPv6 PD</div>
+                          <div class="cselect-opt" data-val="nat66">使用 ULA + NAT66</div>
+                        </div>
+                      </div>
+                    </div>
+                    <label style="display:flex;align-items:center;gap:7px;font-size:13px"><input type="checkbox" checked> 自动下发 LAN RA / DHCPv6</label>
+                  </section>
+                  <section class="srunfusion-drawer-card">
+                    <h4>网络时间同步</h4>
+                    <div>
+                      <label class="cbi-value-title">认证前取时</label>
+                      <div class="cselect" id="cs-luci-time" data-value="srun3">
+                        <button type="button" class="cselect-btn luci-select"><span class="cselect-text">使用临时认证取时（SRUN3）</span><span>▾</span></button>
+                        <div class="cselect-menu">
+                          <div class="cselect-opt selected" data-val="srun3">使用临时认证取时（SRUN3）</div>
+                          <div class="cselect-opt" data-val="off">关闭认证前取时</div>
+                        </div>
+                      </div>
+                    </div>
+                    <span class="cbi-value-description">默认源：ntp://10.1.1.1 · http://10.1.88.4/</span>
+                  </section>
+                </div>
+                <div class="srunfusion-actions" style="margin-top:10px">
+                  <button type="button" class="cbi-button cbi-button-save" id="luci-save-global">保存全局高级设置</button>
+                </div>
+              </details>
+            </div>
+
+            <!-- LUCI TAB 2: MONITOR (matches media_1796417257697_842c5aaf.png 1:1) -->
+            <div class="luci-page" id="lpage-monitor">
+              <div class="srunfusion-section">
+                <h3>连接监控</h3>
+                <div class="srunfusion-monitor-toolbar">
+                  <span>当前服务状态</span>
+                  <span>每 3 秒更新流量</span>
+                  <span style="display:inline-flex;align-items:center;gap:6px">
+                    <span>刷新</span>
+                    <div class="cselect" id="cs-luci-int" data-value="3" style="width:80px">
+                      <button type="button" class="cselect-btn luci-select" style="min-height:30px;height:30px"><span class="cselect-text">3 秒</span><span>▾</span></button>
+                      <div class="cselect-menu">
+                        <div class="cselect-opt" data-val="1">1 秒</div>
+                        <div class="cselect-opt selected" data-val="3">3 秒</div>
+                        <div class="cselect-opt" data-val="5">5 秒</div>
+                        <div class="cselect-opt" data-val="10">10 秒</div>
+                      </div>
+                    </div>
+                  </span>
+                  <a href="#refresh" id="luci-mon-refresh" style="margin-left:auto;color:var(--a-primary);text-decoration:none;font-weight:500">刷新连接状态</a>
+                </div>
+
+                <div class="srunfusion-mobile-mode-bar" id="luci-mobile-mon-sw" style="margin:10px 12px 0">
+                  <div class="srunfusion-mobile-pills">
+                    <button type="button" class="srunfusion-mobile-pill" data-lmcol="wifi">无线认证</button>
+                    <button type="button" class="srunfusion-mobile-pill is-active" data-lmcol="pppoe">有线认证 · 已连</button>
+                  </div>
+                </div>
+
+                <div class="srunfusion-monitor-grid">
+                  <section class="srunfusion-monitor-panel hidden-mobile" id="lmcol-wifi">
+                    <h4>校园无线 DHCP + Portal</h4>
+                    <table class="srunfusion-kv-table">
+                      <tbody>
+                        <tr><td>服务状态</td><td>未运行 · 服务已停止</td></tr>
+                        <tr><td>当前阶段</td><td>—</td></tr>
+                        <tr><td>接口</td><td>— / —</td></tr>
+                        <tr><td>SSID / BSSID</td><td>— / —</td></tr>
+                        <tr><td>信道 / 信号</td><td>— / —</td></tr>
+                        <tr><td>IPv4 / 网关</td><td>— / —</td></tr>
+                        <tr><td>IPv6 / 网关</td><td>— / — · 未获得 IPv6</td></tr>
+                        <tr><td>IPv6 共享 / NAT66</td><td>—</td></tr>
+                        <tr><td>DHCP 租约时长</td><td>—</td></tr>
+                        <tr><td>Portal / 校园资源</td><td>— / —</td></tr>
+                        <tr><td>DNS</td><td>—</td></tr>
+                        <tr><td>下行 / 上行</td><td class="mono" id="lmon-wifi-rate">0 B/s / 0 B/s</td></tr>
+                        <tr><td>接收 / 发送流量</td><td class="mono">0 B / 0 B</td></tr>
+                      </tbody>
+                    </table>
+                    <div class="srunfusion-actions srunfusion-panel-actions">
+                      <button type="button" class="cbi-button cbi-button-apply">启动无线认证</button>
+                      <button type="button" class="cbi-button">重启无线认证</button>
+                      <button type="button" class="cbi-button cbi-button-reset">停止无线认证</button>
+                    </div>
+                  </section>
+
+                  <section class="srunfusion-monitor-panel" id="lmcol-pppoe">
+                    <h4>校园有线 PPPoE</h4>
+                    <table class="srunfusion-kv-table">
+                      <tbody>
+                        <tr><td>服务状态</td><td>运行中 · 已连接</td></tr>
+                        <tr><td>物理接口</td><td class="mono">eth0</td></tr>
+                        <tr><td>网线载波</td><td>已接通</td></tr>
+                        <tr><td>服务 PID</td><td class="mono">4732</td></tr>
+                        <tr><td>路由策略</td><td>主线优先</td></tr>
+                        <tr><td>IPv4 / 对端</td><td class="mono">10.31.0.2 / 10.31.0.1</td></tr>
+                        <tr><td>IPv6 地址</td><td class="mono">2409:8738:cfe:1200::e83c:f927</td></tr>
+                        <tr><td>DNS</td><td class="mono">10.1.1.1、8.8.8.8</td></tr>
+                        <tr><td>IPv6 共享</td><td>nat66 / 已生效</td></tr>
+                        <tr><td>网络取时</td><td>已校准 · HTTP Date</td></tr>
+                        <tr><td>校园资源</td><td>可访问</td></tr>
+                        <tr><td>总下行 / 上行</td><td class="mono" id="lmon-wired-rate">845.2 KiB/s / 112.4 KiB/s</td></tr>
+                        <tr><td>总接收 / 发送流量</td><td class="mono">46.0 GiB / 16.5 GiB</td></tr>
+                        <tr><td>认证会话</td><td class="mono">1</td></tr>
+                      </tbody>
+                    </table>
+                    <div class="srunfusion-actions srunfusion-panel-actions">
+                      <button type="button" class="cbi-button cbi-button-apply">连接有线</button>
+                      <button type="button" class="cbi-button">重连有线</button>
+                      <button type="button" class="cbi-button cbi-button-reset">断开有线</button>
+                    </div>
+                  </section>
+
+                  <section class="srunfusion-monitor-panel srunfusion-monitor-wide">
+                    <h4>认证会话</h4>
+                    <table class="srunfusion-sessions-table">
+                      <thead>
+                        <tr><th>方式 / 线路</th><th>状态 / 接口</th><th>IPv4 / IPv6</th><th>对端 / 网关</th><th>在线时长</th><th>下行 / 上行</th><th>接收 / 发送流量</th></tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <th><span class="srunfusion-band-tag">有线</span> 主线路</th>
+                          <td data-label="状态 / 接口">在线 · ppp10</td>
+                          <td data-label="IPv4 / IPv6" class="mono">10.31.0.2<br>2409:8738:cfe:1200::e83c:f927</td>
+                          <td data-label="对端 / 网关" class="mono">10.31.0.1</td>
+                          <td data-label="在线时长" class="mono">1 天 22:58:39</td>
+                          <td data-label="下行 / 上行" class="mono" id="lsess-wired">845.2 KiB/s / 112.4 KiB/s</td>
+                          <td data-label="接收 / 发送流量" class="mono">46.0 GiB / 16.5 GiB</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </section>
+                </div>
+              </div>
+            </div>
+
+            <!-- LUCI TAB 3: LOGS (matches media_1796417696897_6c0c42c9.jpg 1:1) -->
+            <div class="luci-page" id="lpage-logs">
+              <div class="srunfusion-section">
+                <h3 class="srunfusion-log-title">
+                  <span>连接日志</span>
+                  <button type="button" class="cbi-button" id="luci-log-refresh">刷新日志</button>
+                </h3>
+                <p class="srunfusion-summary">显示最近 500 条与 Srun 服务及网络认证相关的日志。本次读取 18 条。</p>
+                <p class="srunfusion-log-source">已读取来源：运行态诊断、有线认证日志、系统与链路日志。无独立时间戳的记录按更新时间排序。</p>
+                <pre class="srunfusion-log-view" id="luci-log-pre">[有线 1] PPP session is 24631
+[有线 1] Connected via interface sf_primary
+[有线 1] Using interface ppp10
+[有线 1] Connect: ppp10 &lt;--&gt; sf_primary
+[有线 1] CHAP authentication succeeded: Welcome to use this device.
+[有线 1] local  IP address 10.31.0.2
+[有线 1] remote IP address 10.31.0.1
+[运行态] 2026-12-05 04:53:46 IPv6链路事件=ra-updated 接口=ppp10 官缀=无PD(使用NAT66)
+[运行态] 2026-12-05 04:53:48 IPv6共享模式=nat66 应用=true LAN=br-lan
+[运行态] 2026-12-05 04:54:02 网络取时=synchronized 协议=HTTP Date 来源=http://10.1.88.4/ 接口=ppp10
+[运行态] 2026-12-05 04:54:14 校园资源探测=reachable 接口=ppp10 地址=http://web.nchu.edu.cn/
+[运行态] 2026-12-05 04:54:45 有线主状态=online 会话=[primary(ppp10: authenticated, IPv4=10.31.0.2, IPv6=2409:8738:cfe:1200::e83c:f927)]
+[运行态] 2026-12-05 04:54:45 DNS状态=applied 上游=[10.1.1.1, 8.8.8.8]
+[运行态] 2026-12-05 04:54:45 路由策略=primary 负载均衡=true 活动线路=[primary]</pre>
+              </div>
+            </div>
+          </div>
+
+          <div class="argon-footer">
+            <span>Powered by OpenWrt / ArgonTheme · luci-app-srunfusion 1.0.0-1</span>
+            <span>原生无 Python 运行时 · 实测内存约 6–11 MB</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="demo-toast"></div>
+
+<script>
+(() => {
+  const themeInitScript = (root, initTheme, changeTheme) => {
+    const ct = root.querySelector('.ct'), mb = root.querySelector('.mb');
+    const db = root.querySelectorAll('.db'), cl = root.querySelector('.cl');
+    const cll = root.querySelector('.cll'), st = root.querySelector('.st');
+    const mo = root.querySelectorAll('.mo');
+    let isMoved = false, isClicked = false;
+    const applyToggle = () => {
+      if (isMoved) {
+        mb.style.transform = 'translateX(0)';
+        mb.style.backgroundColor = 'rgba(255,195,35,1)';
+        mb.style.boxShadow = '3em 3em 5em rgba(0,0,0,0.5), inset -3em -5em 3em -3em rgba(0,0,0,0.5), inset 4em 5em 2em -2em rgba(255,230,80,1)';
+        db[0].style.transform = 'translateX(0)'; db[1].style.transform = 'translateX(0)'; db[2].style.transform = 'translateX(0)';
+        cl.style.transform = 'translateY(10em)'; cll.style.transform = 'translateY(10em)';
+        ct.style.backgroundColor = 'rgba(70,133,192,1)';
+        mo.forEach(m => m.style.opacity = '0');
+        st.style.transform = 'translateY(-125em)'; st.style.opacity = '0';
+      } else {
+        mb.style.transform = 'translateX(110em)';
+        mb.style.backgroundColor = 'rgba(195,200,210,1)';
+        mb.style.boxShadow = '3em 3em 5em rgba(0,0,0,0.5), inset -3em -5em 3em -3em rgba(0,0,0,0.5), inset 4em 5em 2em -2em rgba(255,255,210,1)';
+        db[0].style.transform = 'translateX(110em)'; db[1].style.transform = 'translateX(80em)'; db[2].style.transform = 'translateX(50em)';
+        cl.style.transform = 'translateY(80em)'; cll.style.transform = 'translateY(80em)';
+        ct.style.backgroundColor = 'rgba(25,30,50,1)';
+        mo.forEach(m => m.style.opacity = '1');
+        st.style.transform = 'translateY(-62.5em)'; st.style.opacity = '1';
+      }
+      isMoved = !isMoved;
+    };
+    const sr = root.querySelectorAll('.sr'), cs = root.querySelectorAll('.cs');
+    ct.onclick = () => {
+      applyToggle();
+      changeTheme(isMoved ? 'dark' : 'light');
+      isClicked = true; setTimeout(() => { isClicked = false; }, 500);
+    };
+    mb.addEventListener('mousemove', function() {
+      if (isClicked) return;
+      if (isMoved) {
+        mb.style.transform = 'translateX(100em)';
+        db[0].style.transform = 'translateX(100em)'; db[1].style.transform = 'translateX(73em)'; db[2].style.transform = 'translateX(46em)';
+        if (sr[0]) { sr[0].style.top = '10em'; sr[0].style.left = '36em'; }
+        if (sr[1]) { sr[1].style.top = '40em'; sr[1].style.left = '87em'; }
+        if (sr[2]) { sr[2].style.top = '26em'; sr[2].style.left = '16em'; }
+        if (sr[3]) { sr[3].style.top = '38em'; sr[3].style.left = '63em'; }
+        if (sr[4]) { sr[4].style.top = '20.5em'; sr[4].style.left = '72em'; }
+        if (sr[5]) { sr[5].style.top = '51.5em'; sr[5].style.left = '35em'; }
+      } else {
+        mb.style.transform = 'translateX(10em)';
+        db[0].style.transform = 'translateX(10em)'; db[1].style.transform = 'translateX(7em)'; db[2].style.transform = 'translateX(4em)';
+        cs.forEach((c, i) => {
+          const o = [
+            [-24,10],[-12,-27],[17,-43],[46,-39],[70,-65],[109,-54],
+            [-23,10],[-11,-26],[18,-42],[47,-38],[74,-64],[110,-55]
+          ];
+          if (i < o.length) { c.style.right = o[i][0] + 'em'; c.style.bottom = o[i][1] + 'em'; }
+        });
+      }
+    });
+    mb.addEventListener('mouseout', function() {
+      if (isClicked) return;
+      if (isMoved) {
+        mb.style.transform = 'translateX(110em)';
+        db[0].style.transform = 'translateX(110em)'; db[1].style.transform = 'translateX(80em)'; db[2].style.transform = 'translateX(50em)';
+        if (sr[0]) { sr[0].style.top = '11em'; sr[0].style.left = '39em'; }
+        if (sr[1]) { sr[1].style.top = '39em'; sr[1].style.left = '91em'; }
+        if (sr[2]) { sr[2].style.top = '26em'; sr[2].style.left = '19em'; }
+        if (sr[3]) { sr[3].style.top = '37em'; sr[3].style.left = '66em'; }
+        if (sr[4]) { sr[4].style.top = '21em'; sr[4].style.left = '75em'; }
+        if (sr[5]) { sr[5].style.top = '51em'; sr[5].style.left = '38em'; }
+      } else {
+        mb.style.transform = 'translateX(0em)';
+        db[0].style.transform = 'translateX(0em)'; db[1].style.transform = 'translateX(0em)'; db[2].style.transform = 'translateX(0em)';
+        cs.forEach((c, i) => {
+          const o = [
+            [-20,10],[-10,-25],[20,-40],[50,-35],[75,-60],[110,-50],
+            [-20,10],[-10,-25],[20,-40],[50,-35],[75,-60],[110,-50]
+          ];
+          if (i < o.length) { c.style.right = o[i][0] + 'em'; c.style.bottom = o[i][1] + 'em'; }
+        });
+      }
+    });
+    const dirs = ['2em', '-2em'], rand = () => dirs[Math.floor(Math.random() * 2)];
+    setInterval(() => { root.querySelectorAll('.cs').forEach(e => { e.style.transform = `translate(${rand()},${rand()})`; }); }, 1000);
+    if (initTheme === 'dark') requestAnimationFrame(() => applyToggle());
+    const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+    if (mq && mq.addEventListener) {
+      mq.addEventListener('change', () => {
+        if (mq.matches && !isMoved) {
+          applyToggle();
+          changeTheme('dark');
+        } else if (!mq.matches && isMoved) {
+          applyToggle();
+          changeTheme('light');
+        }
+      });
+    }
+    return { applyToggle, getState: () => isMoved };
+  };
+
+  class ThemeButton extends HTMLElement {
+    static observedAttributes = ['value'];
+    attributeChangedCallback(name, oldVal, newVal) {
+      if (name === 'value' && oldVal && oldVal !== newVal && this._toggle && this._getState) {
+        if (this._getState() !== (newVal === 'dark')) {
+          if (newVal === 'dark') requestAnimationFrame(() => this._toggle());
+          else this._toggle();
+        }
+      }
+    }
+    connectedCallback() {
+      const init = this.getAttribute('value') || 'light';
+      const sz = +this.getAttribute('size') || 1;
+      const shadow = this.attachShadow({ mode: 'closed' });
+      const c = document.createElement('div');
+      c.setAttribute('style', `font-size:${(sz / 3).toFixed(2)}px;position:relative;display:inline-block`);
+      c.innerHTML = '<div class="ct" style="width:180em;height:70em;background:rgba(70,133,192,1);border-radius:100em;box-shadow:inset 0 0 5em 3em rgba(0,0,0,0.5);overflow:hidden;transition:.7s cubic-bezier(0,.5,1,1);cursor:pointer;position:relative;"><div class="mb" style="margin:7.5em 0 0 7.5em;width:55em;height:55em;background:rgba(255,195,35,1);border-radius:50%;box-shadow:3em 3em 5em rgba(0,0,0,0.5),inset -3em -5em 3em -3em rgba(0,0,0,0.5),inset 4em 5em 2em -2em rgba(255,230,80,1);transition:1s cubic-bezier(.56,1.35,.52,1);position:relative;z-index:3;"><div class="mo" style="position:absolute;background:rgba(150,160,180,1);box-shadow:inset 0 0 1em 1em rgba(0,0,0,0.3);border-radius:50%;transition:.5s;opacity:0;"></div><div class="mo" style="position:absolute;background:rgba(150,160,180,1);box-shadow:inset 0 0 1em 1em rgba(0,0,0,0.3);border-radius:50%;transition:.5s;opacity:0;"></div><div class="mo" style="position:absolute;background:rgba(150,160,180,1);box-shadow:inset 0 0 1em 1em rgba(0,0,0,0.3);border-radius:50%;transition:.5s;opacity:0;"></div></div><div class="db" style="position:absolute;border-radius:50%;transition:1s cubic-bezier(.56,1.35,.52,1);top:-20em;left:-20em;width:110em;height:110em;background:rgba(255,255,255,0.2);z-index:-2;"></div><div class="db" style="position:absolute;border-radius:50%;transition:1s cubic-bezier(.56,1.35,.52,1);top:-32.5em;left:-17.5em;width:135em;height:135em;background:rgba(255,255,255,0.1);z-index:-3;"></div><div class="db" style="position:absolute;border-radius:50%;transition:1s cubic-bezier(.56,1.35,.52,1);top:-45em;left:-15em;width:160em;height:160em;background:rgba(255,255,255,0.05);z-index:-4;"></div><div class="cl" style="transform:translateY(10em);transition:1s cubic-bezier(.56,1.35,.52,1);z-index:-2;"><div class="cs" style="position:absolute;background:#fff;border-radius:50%;z-index:-1;right:-20em;bottom:10em;width:50em;height:50em;"></div><div class="cs" style="position:absolute;background:#fff;border-radius:50%;z-index:-1;right:-10em;bottom:-25em;width:60em;height:60em;"></div><div class="cs" style="position:absolute;background:#fff;border-radius:50%;z-index:-1;right:20em;bottom:-40em;width:60em;height:60em;"></div><div class="cs" style="position:absolute;background:#fff;border-radius:50%;z-index:-1;right:50em;bottom:-35em;width:60em;height:60em;"></div><div class="cs" style="position:absolute;background:#fff;border-radius:50%;z-index:-1;right:75em;bottom:-60em;width:75em;height:75em;"></div><div class="cs" style="position:absolute;background:#fff;border-radius:50%;z-index:-1;right:110em;bottom:-50em;width:60em;height:60em;"></div></div><div class="cll" style="position:absolute;right:0;bottom:25em;opacity:.5;z-index:-3;"><div class="cs" style="position:absolute;background:#fff;border-radius:50%;z-index:-1;right:-20em;bottom:10em;width:50em;height:50em;"></div><div class="cs" style="position:absolute;background:#fff;border-radius:50%;z-index:-1;right:-10em;bottom:-25em;width:60em;height:60em;"></div><div class="cs" style="position:absolute;background:#fff;border-radius:50%;z-index:-1;right:20em;bottom:-40em;width:60em;height:60em;"></div><div class="cs" style="position:absolute;background:#fff;border-radius:50%;z-index:-1;right:50em;bottom:-35em;width:60em;height:60em;"></div><div class="cs" style="position:absolute;background:#fff;border-radius:50%;z-index:-1;right:75em;bottom:-60em;width:75em;height:75em;"></div><div class="cs" style="position:absolute;background:#fff;border-radius:50%;z-index:-1;right:110em;bottom:-50em;width:60em;height:60em;"></div></div><div class="st" style="transform:translateY(-125em);z-index:-2;transition:1s cubic-bezier(.56,1.35,.52,1);"><div class="sr big" style="position:absolute;width:15em;height:15em;top:11em;left:39em;"><div class="ss" style="float:left;width:7.5em;height:7.5em;background-image:radial-gradient(circle 7.5em at left 0,transparent 7.5em,#fff);"></div><div class="ss" style="float:left;width:7.5em;height:7.5em;background-image:radial-gradient(circle 7.5em at right 0,transparent 7.5em,#fff);"></div><div class="ss" style="float:left;width:7.5em;height:7.5em;background-image:radial-gradient(circle 7.5em at 0 bottom,transparent 7.5em,#fff);"></div><div class="ss" style="float:left;width:7.5em;height:7.5em;background-image:radial-gradient(circle 7.5em at right bottom,transparent 7.5em,#fff);"></div></div><div class="sr big" style="position:absolute;width:15em;height:15em;top:39em;left:91em;"><div class="ss" style="float:left;width:7.5em;height:7.5em;background-image:radial-gradient(circle 7.5em at left 0,transparent 7.5em,#fff);"></div><div class="ss" style="float:left;width:7.5em;height:7.5em;background-image:radial-gradient(circle 7.5em at right 0,transparent 7.5em,#fff);"></div><div class="ss" style="float:left;width:7.5em;height:7.5em;background-image:radial-gradient(circle 7.5em at 0 bottom,transparent 7.5em,#fff);"></div><div class="ss" style="float:left;width:7.5em;height:7.5em;background-image:radial-gradient(circle 7.5em at right bottom,transparent 7.5em,#fff);"></div></div><div class="sr med" style="position:absolute;width:10em;height:10em;top:26em;left:19em;"><div class="ss" style="float:left;width:5em;height:5em;background-image:radial-gradient(circle 5em at left 0,transparent 5em,#fff);"></div><div class="ss" style="float:left;width:5em;height:5em;background-image:radial-gradient(circle 5em at right 0,transparent 5em,#fff);"></div><div class="ss" style="float:left;width:5em;height:5em;background-image:radial-gradient(circle 5em at 0 bottom,transparent 5em,#fff);"></div><div class="ss" style="float:left;width:5em;height:5em;background-image:radial-gradient(circle 5em at right bottom,transparent 5em,#fff);"></div></div><div class="sr med" style="position:absolute;width:10em;height:10em;top:37em;left:66em;"><div class="ss" style="float:left;width:5em;height:5em;background-image:radial-gradient(circle 5em at left 0,transparent 5em,#fff);"></div><div class="ss" style="float:left;width:5em;height:5em;background-image:radial-gradient(circle 5em at right 0,transparent 5em,#fff);"></div><div class="ss" style="float:left;width:5em;height:5em;background-image:radial-gradient(circle 5em at 0 bottom,transparent 5em,#fff);"></div><div class="ss" style="float:left;width:5em;height:5em;background-image:radial-gradient(circle 5em at right bottom,transparent 5em,#fff);"></div></div><div class="sr sml" style="position:absolute;width:6em;height:6em;top:21em;left:75em;"><div class="ss" style="float:left;width:3em;height:3em;background-image:radial-gradient(circle 3em at left 0,transparent 3em,#fff);"></div><div class="ss" style="float:left;width:3em;height:3em;background-image:radial-gradient(circle 3em at right 0,transparent 3em,#fff);"></div><div class="ss" style="float:left;width:3em;height:3em;background-image:radial-gradient(circle 3em at 0 bottom,transparent 3em,#fff);"></div><div class="ss" style="float:left;width:3em;height:3em;background-image:radial-gradient(circle 3em at right bottom,transparent 3em,#fff);"></div></div><div class="sr sml" style="position:absolute;width:6em;height:6em;top:51em;left:38em;"><div class="ss" style="float:left;width:3em;height:3em;background-image:radial-gradient(circle 3em at left 0,transparent 3em,#fff);"></div><div class="ss" style="float:left;width:3em;height:3em;background-image:radial-gradient(circle 3em at right 0,transparent 3em,#fff);"></div><div class="ss" style="float:left;width:3em;height:3em;background-image:radial-gradient(circle 3em at 0 bottom,transparent 3em,#fff);"></div><div class="ss" style="float:left;width:3em;height:3em;background-image:radial-gradient(circle 3em at right bottom,transparent 3em,#fff);"></div></div></div></div>';
+      const style = document.createElement('style');
+      style.textContent = '.cs{transition:transform 6s,right 1s,bottom 1s}.sr{transition:1s}.mo:nth-child(1){top:7.5em;left:25em;width:12.5em;height:12.5em}.mo:nth-child(2){top:20em;left:7.5em;width:20em;height:20em}.mo:nth-child(3){top:32.5em;left:32.5em;width:12.5em;height:12.5em}';
+      const res = themeInitScript(c, init, d => this.dispatchEvent(new CustomEvent('change', { detail: d, bubbles: true })));
+      this._toggle = res.applyToggle; this._getState = res.getState;
+      shadow.appendChild(style); shadow.appendChild(c);
+    }
+  }
+  customElements.define('theme-button', ThemeButton);
+
+  const $ = id => document.getElementById(id);
+  const toastEl = $('demo-toast');
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2500);
+  }
+
+  // Windows Monitor chart series (declared before initial applyMode/drawWinChart)
+  const dlHistory = [820, 790, 880, 1020, 1180, 1340, 1290, 1100, 960, 870, 840, 910, 1080, 1240, 1410, 1380, 1260, 1150, 1090, 1210, 1390, 1450, 1320, 1190, 1280, 1370, 1420];
+  const ulHistory = [120, 118, 132, 148, 162, 174, 168, 146, 130, 124, 126, 138, 154, 170, 182, 176, 160, 148, 142, 158, 176, 188, 172, 155, 168, 180, 186];
+
+  // Theme sync + v4 ViewTransition circular ripple
+  const themeBtn = $('demo-theme-btn');
+  let _clickX = window.innerWidth / 2, _clickY = 26;
+  document.addEventListener('click', e => {
+    _clickX = e.clientX || _clickX;
+    _clickY = e.clientY || _clickY;
+  }, true);
+  function applyModeImmediate(next) {
+    document.documentElement.dataset.mode = next;
+    try { localStorage.setItem('srunfusion_demo_mode', next); } catch (e) {}
+    document.querySelectorAll('#win-theme-pills .win-seg-pill').forEach(b => {
+      b.classList.toggle('active', b.dataset.wt === next);
+    });
+    drawWinChart();
+  }
+  function applyMode(next, withRipple = false) {
+    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (withRipple && !reduceMotion && document.startViewTransition) {
+      const cx = _clickX, cy = _clickY;
+      const endRadius = Math.hypot(Math.max(cx, innerWidth - cx), Math.max(cy, innerHeight - cy));
+      const vt = document.startViewTransition(() => applyModeImmediate(next));
+      vt.ready.then(() => {
+        document.documentElement.animate(
+          { clipPath: [`circle(0px at ${cx}px ${cy}px)`, `circle(${endRadius}px at ${cx}px ${cy}px)`] },
+          { duration: 1400, easing: 'cubic-bezier(0.4, 0, 0.5, 1)', fill: 'forwards', pseudoElement: '::view-transition-new(root)' }
+        );
+      }).catch(() => {});
+    } else {
+      applyModeImmediate(next);
+    }
+  }
+  const initMode = document.documentElement.dataset.mode || 'light';
+  themeBtn.setAttribute('value', initMode);
+  applyMode(initMode, false);
+  themeBtn.addEventListener('change', e => applyMode(e.detail === 'dark' ? 'dark' : 'light', true));
+
+  // Outer segmented controls
+  function updateSlider(groupId, sliderId) {
+    const group = $(groupId), slider = $(sliderId);
+    const active = group ? group.querySelector('.seg-btn.active') : null;
+    if (!group || !slider || !active) return;
+    slider.style.width = active.offsetWidth + 'px';
+    slider.style.transform = `translateX(${active.offsetLeft - 3}px)`;
+  }
+  function setPlatform(plat) {
+    document.querySelectorAll('#platform-seg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.platform === plat));
+    $('panel-windows').classList.toggle('active', plat === 'windows');
+    $('panel-luci').classList.toggle('active', plat === 'luci');
+    $('viewport-seg').style.display = plat === 'luci' ? 'inline-flex' : 'none';
+    requestAnimationFrame(() => {
+      updateSlider('platform-seg', 'platform-slider');
+      updateSlider('viewport-seg', 'viewport-slider');
+    });
+  }
+  document.querySelectorAll('#platform-seg .seg-btn').forEach(b => b.addEventListener('click', () => setPlatform(b.dataset.platform)));
+
+  function setViewport(vp) {
+    document.querySelectorAll('#viewport-seg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.viewport === vp));
+    $('luci-shell').classList.toggle('mobile', vp === 'mobile');
+    requestAnimationFrame(() => updateSlider('viewport-seg', 'viewport-slider'));
+  }
+  document.querySelectorAll('#viewport-seg .seg-btn').forEach(b => b.addEventListener('click', () => setViewport(b.dataset.viewport)));
+
+  // Custom .cselect behavior
+  document.querySelectorAll('.cselect').forEach(box => {
+    const btn = box.querySelector('.cselect-btn');
+    const txt = box.querySelector('.cselect-text');
+    btn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      const was = box.classList.contains('open');
+      document.querySelectorAll('.cselect.open').forEach(o => o.classList.remove('open'));
+      if (!was) box.classList.add('open');
+    });
+    box.querySelectorAll('.cselect-opt').forEach(opt => {
+      opt.addEventListener('click', ev => {
+        ev.stopPropagation();
+        box.querySelectorAll('.cselect-opt').forEach(o => o.classList.remove('selected'));
+        opt.classList.add('selected');
+        box.dataset.value = opt.dataset.val;
+        txt.textContent = opt.textContent;
+        box.classList.remove('open');
+        box.dispatchEvent(new CustomEvent('cchange', { detail: opt.dataset.val }));
+      });
+    });
+  });
+  document.addEventListener('click', () => document.querySelectorAll('.cselect.open').forEach(o => o.classList.remove('open')));
+
+  // Windows tabs & Settings tabs
+  function setWinTab(tab) {
+    document.querySelectorAll('#win-tabs .win-tab').forEach(b => b.classList.toggle('active', b.dataset.wtab === tab));
+    document.querySelectorAll('#panel-windows .win-page').forEach(p => p.classList.remove('active'));
+    const p = $('wpage-' + tab);
+    if (p) p.classList.add('active');
+    if (tab === 'monitor') requestAnimationFrame(drawWinChart);
+  }
+  document.querySelectorAll('#win-tabs .win-tab').forEach(b => b.addEventListener('click', () => setWinTab(b.dataset.wtab)));
+
+  function setSettingTab(idx) {
+    document.querySelectorAll('#win-side-tabs .win-side-btn').forEach(b => b.classList.toggle('active', b.dataset.stab === String(idx)));
+    document.querySelectorAll('.win-spage').forEach(p => p.classList.remove('active'));
+    const p = $('wspage-' + idx);
+    if (p) p.classList.add('active');
+  }
+  document.querySelectorAll('#win-side-tabs .win-side-btn').forEach(b => b.addEventListener('click', () => setSettingTab(b.dataset.stab)));
+
+  // Windows Campus interactions
+  document.querySelectorAll('#win-mode-seg .win-seg-btn').forEach(b => {
+    b.addEventListener('click', () => {
+      document.querySelectorAll('#win-mode-seg .win-seg-btn').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      showToast('已切换认证方式：' + b.textContent);
+    });
+  });
+  $('win-eye-btn').addEventListener('click', () => {
+    const inp = $('win-pass');
+    inp.type = inp.type === 'password' ? 'text' : 'password';
+  });
+  let winConnected = false;
+  $('win-connect-btn').addEventListener('click', () => {
+    winConnected = !winConnected;
+    $('win-connect-btn').textContent = winConnected ? '断开连接' : '连接';
+    $('win-campus-hint').innerHTML = winConnected
+      ? '<i class="win-sb-dot on"></i>校园网已认证（HTTP 200 可访问）'
+      : '<i class="win-sb-dot"></i>设置已保存';
+    $('win-mon-wifi-st').textContent = winConnected ? '已认证 (NCHU_Wireless · 在线)' : '已认证 (NCHU_Wireless)';
+    showToast(winConnected ? '演示模式：校园网 {SRBX1} 认证通过' : '演示模式：已断开并安全注销');
+  });
+  $('win-portal-link').addEventListener('click', () => showToast('演示模式：已打开学校数字资源导航'));
+
+  // Windows VPN interactions
+  document.querySelectorAll('#win-vpn-split .win-split-opt').forEach(b => {
+    b.addEventListener('click', () => {
+      document.querySelectorAll('#win-vpn-split .win-split-opt').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      $('win-vpn-subtitle').textContent = b.dataset.vpnroute === 'only'
+        ? '在校外访问校园资源，连接后阻断整机公网'
+        : '在校外访问校园资源，同时保留当前互联网连接';
+    });
+  });
+  function setVpnState(on) {
+    $('win-vpn-offline').style.display = on ? 'none' : 'block';
+    $('win-vpn-online').style.display = on ? 'block' : 'none';
+    $('win-mon-vpn-dot').classList.toggle('on', on);
+    $('win-mon-vpn-st').textContent = on ? '已连接' : '未连接';
+    $('win-mon-vpn-ip').textContent = on ? '10.99.4.18' : '—';
+    $('win-mon-vpn-tm').textContent = on ? '00:08:42' : '—';
+    $('win-sb-vpn').innerHTML = on ? '<i class="win-sb-dot on"></i>VPN 已连接' : '<i class="win-sb-dot"></i>VPN 未连接';
+    $('win-mon-vpn-btn').disabled = !on;
+  }
+  $('win-vpn-btn').addEventListener('click', () => { setVpnState(true); showToast('演示模式：校外 VPN 隧道已建立'); });
+  $('win-vpn-disc-btn').addEventListener('click', () => { setVpnState(false); showToast('演示模式：已安全退出 VPN'); });
+  $('win-mon-vpn-btn').addEventListener('click', () => { setVpnState(false); showToast('演示模式：已从连接监控断开 VPN'); });
+
+  // Windows Settings interactions
+  document.querySelectorAll('.win-seg-inline').forEach(grp => {
+    grp.querySelectorAll('.win-seg-pill').forEach(p => {
+      p.addEventListener('click', () => {
+        grp.querySelectorAll('.win-seg-pill').forEach(x => x.classList.remove('active'));
+        p.classList.add('active');
+        if (p.dataset.wt === 'light' || p.dataset.wt === 'dark') {
+          themeBtn.setAttribute('value', p.dataset.wt);
+          applyMode(p.dataset.wt, true);
+        }
+      });
+    });
+  });
+  $('win-title-inp').addEventListener('input', e => {
+    $('win-title-text').textContent = e.target.value || '深澜校园网';
+  });
+  $('win-wallpaper-chk').addEventListener('change', e => {
+    $('win-frame').classList.toggle('wallpaper-on', e.target.checked);
+    $('win-wallpaper-state').textContent = e.target.checked ? '已启用' : '已关闭';
+  });
+  $('win-set-save').addEventListener('click', () => showToast('演示模式：配置已写入 %APPDATA%\\SrunFusion'));
+  $('win-set-reset').addEventListener('click', () => showToast('演示模式：已恢复默认参数'));
+  $('win-set-back').addEventListener('click', () => setWinTab('campus'));
+
+  // Windows Monitor Chart (chart_view.rs)
+  function drawWinChart() {
+    const cvs = $('win-chart');
+    if (!cvs) return;
+    const ctx = cvs.getContext('2d');
+    const W = cvs.width, H = cvs.height;
+    ctx.clearRect(0, 0, W, H);
+    const styles = getComputedStyle(document.documentElement);
+    const edge = styles.getPropertyValue('--w-card-edge').trim() || '#E5E5E5';
+    const text2 = styles.getPropertyValue('--w-text2').trim() || '#5C5C5C';
+    const text3 = styles.getPropertyValue('--w-text3').trim() || '#8A8A8A';
+    const cDown = styles.getPropertyValue('--w-chart-down').trim() || '#287DCC';
+    const cUp = styles.getPropertyValue('--w-chart-up').trim() || '#D77927';
+
+    const period = $('cs-win-period').dataset.value || 'sec';
+    const padL = 54, padR = 44, padT = 26, padB = 22;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const maxV = period === 'sec' ? 2000 : 120;
+    const ticks = period === 'sec' ? ['0', '1000', '2000'] : ['0', '60', '120'];
+
+    ctx.font = '11px "PingFang SC", "Segoe UI", sans-serif';
+    ctx.fillStyle = text2;
+    ctx.fillText(period === 'sec' ? '速度 · KB/s' : '流量 · MB', 0, 15);
+
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 3; i++) {
+      const y = padT + plotH - (i * plotH) / 2;
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+      ctx.fillStyle = text3;
+      ctx.textAlign = 'right';
+      ctx.fillText(ticks[i], padL - 8, y + 4);
+    }
+
+    if (period !== 'sec') {
+      const n = 24, step = plotW / n;
+      for (let i = 0; i < n; i++) {
+        const v = 18 + Math.round(70 * Math.abs(Math.sin(i * 0.45 + 1)));
+        const h = (v / 120) * plotH;
+        ctx.fillStyle = i === n - 2 ? text2 : 'rgba(138, 138, 138, 0.35)';
+        ctx.fillRect(padL + i * step + step * 0.2, padT + plotH - h, step * 0.6, h);
+      }
+    } else {
+      const drawLine = (arr, color) => {
+        ctx.beginPath();
+        arr.forEach((v, i) => {
+          const x = padL + (i / (arr.length - 1)) * plotW;
+          const y = padT + plotH - (Math.min(v, maxV) / maxV) * plotH;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = color; ctx.lineWidth = 1.9; ctx.stroke();
+      };
+      drawLine(dlHistory, cDown);
+      drawLine(ulHistory, cUp);
+    }
+    ctx.textAlign = 'left'; ctx.fillStyle = text3;
+    ctx.fillText(period === 'sec' ? '59 秒前' : '00:00', padL, H - 4);
+    ctx.textAlign = 'right';
+    ctx.fillText('现在', padL + plotW, H - 4);
+    ctx.textAlign = 'left';
+  }
+  $('cs-win-period').addEventListener('cchange', drawWinChart);
+
+  // Windows Logs table & detail sync
+  const logRows = [
+    { id: 1, time: '05:38:12', src: '无线', lvl: 'info', msg: '[WIFI] 选定网卡 WLAN (Intel Wi-Fi 6), SSID=NCHU_Wireless' },
+    { id: 2, time: '05:38:13', src: '无线', lvl: 'info', msg: '[Portal] 探测 ac_id=1，获取 challenge=tok***（已隐藏）' },
+    { id: 3, time: '05:38:14', src: '无线', lvl: 'success', msg: '[Portal] 登录成功：已分配地址 10.86.12.34，校园资源 HTTP 200 可访问。' },
+    { id: 4, time: '05:39:02', src: '应用', lvl: 'info', msg: '[校时] HTTP Date 时间同步完成（10.1.88.4），时钟偏差 +0.18s。' },
+    { id: 5, time: '05:40:15', src: 'VPN', lvl: 'warning', msg: '[VPN] 当前网络可直接访问校园资源，已跳过自动启用虚拟隧道。' },
+    { id: 6, time: '05:41:08', src: '有线', lvl: 'info', msg: '[PPPoE] 未检测到网线载波，保持当前无线主出口运行。' },
+    { id: 7, time: '05:42:00', src: '应用', lvl: 'info', msg: '[监控] 已保存第 60 分钟流量采样快照至本地环形缓冲区。' }
+  ];
+  let selectedLogId = 3;
+  function renderLogs() {
+    const src = $('cs-win-logsource').dataset.value || 'all';
+    const lvl = $('cs-win-loglvl').dataset.value || 'all';
+    const kw = ($('win-log-search').value || '').trim().toLowerCase();
+    const tbody = $('win-logs-tbody');
+    tbody.innerHTML = '';
+    const filtered = logRows.filter(r =>
+      (src === 'all' || r.src === src) &&
+      (lvl === 'all' || r.lvl === lvl) &&
+      (!kw || `${r.time} ${r.src} ${r.lvl} ${r.msg}`.toLowerCase().includes(kw))
+    );
+    filtered.forEach(r => {
+      const tr = document.createElement('tr');
+      if (r.id === selectedLogId) tr.className = 'selected';
+      tr.innerHTML = `<td class="mono">${r.time}</td><td>${r.src}</td><td class="center"><span class="lvl-badge ${r.lvl}">${r.lvl}</span></td><td>${r.msg}</td>`;
+      tr.addEventListener('click', () => {
+        selectedLogId = r.id;
+        $('win-log-meta').textContent = `${r.src} · ${r.time} · ${r.lvl}`;
+        $('win-log-msg').textContent = r.msg;
+        renderLogs();
+      });
+      tbody.appendChild(tr);
+    });
+  }
+  renderLogs();
+  $('cs-win-logsource').addEventListener('cchange', renderLogs);
+  $('cs-win-loglvl').addEventListener('cchange', renderLogs);
+  $('win-log-search').addEventListener('input', renderLogs);
+  $('win-copy-log').addEventListener('click', () => showToast('演示模式：已复制选中日志详情'));
+  $('win-export-log').addEventListener('click', () => showToast('演示模式：已生成脱敏日志副本 SrunFusion-log-sanitized.txt'));
+  $('win-log-follow').addEventListener('click', e => {
+    const b = e.target;
+    b.textContent = b.textContent === '暂停跟随' ? '继续跟随' : '暂停跟随';
+  });
+
+  // LuCI interactions
+  function setLuciTab(tab) {
+    document.querySelectorAll('#luci-tabs .srunfusion-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.ltab === tab));
+    document.querySelectorAll('.luci-page').forEach(p => p.classList.remove('active'));
+    const p = $('lpage-' + tab);
+    if (p) p.classList.add('active');
+  }
+  document.querySelectorAll('#luci-tabs .srunfusion-nav-btn').forEach(b => b.addEventListener('click', () => setLuciTab(b.dataset.ltab)));
+
+  document.querySelectorAll('[data-fill-channel]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      $('luci-pref-ch').value = btn.dataset.fillChannel;
+      showToast('已填入主动指定信道：' + btn.dataset.fillChannel);
+    });
+  });
+  document.querySelectorAll('#luci-mobile-auth-sw .srunfusion-mobile-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const col = btn.dataset.lcol;
+      document.querySelectorAll('#luci-mobile-auth-sw .srunfusion-mobile-pill').forEach(b => b.classList.toggle('is-active', b === btn));
+      $('lcol-wifi').classList.toggle('hidden-mobile', col !== 'wifi');
+      $('lcol-pppoe').classList.toggle('hidden-mobile', col !== 'pppoe');
+    });
+  });
+  document.querySelectorAll('#luci-mobile-mon-sw .srunfusion-mobile-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const col = btn.dataset.lmcol;
+      document.querySelectorAll('#luci-mobile-mon-sw .srunfusion-mobile-pill').forEach(b => b.classList.toggle('is-active', b === btn));
+      $('lmcol-wifi').classList.toggle('hidden-mobile', col !== 'wifi');
+      $('lmcol-pppoe').classList.toggle('hidden-mobile', col !== 'pppoe');
+    });
+  });
+
+  $('luci-wifi-save').addEventListener('click', () => showToast('演示模式：/etc/srunfusion/wifi.json 已验证保存（无需 Python）'));
+  $('luci-wifi-conn').addEventListener('click', () => {
+    $('luci-wifi-badge').textContent = '已通过 Portal 认证'; $('luci-wifi-badge').className = 'srunfusion-mode-pill is-online';
+    showToast('演示模式：无线认证服务已连接');
+  });
+  $('luci-wifi-stop').addEventListener('click', () => {
+    $('luci-wifi-badge').textContent = '服务已停止'; $('luci-wifi-badge').className = 'srunfusion-mode-pill';
+    showToast('演示模式：已安全注销无线服务');
+  });
+  $('luci-wired-save').addEventListener('click', () => showToast('演示模式：/etc/srunfusion/config.json 已保存'));
+  $('luci-wired-conn').addEventListener('click', () => {
+    $('luci-wired-badge').textContent = '已连接'; $('luci-wired-badge').className = 'srunfusion-mode-pill is-online';
+    showToast('演示模式：Go 原生 srunfusion-pppoe 已上线');
+  });
+  $('luci-wired-stop').addEventListener('click', () => {
+    $('luci-wired-badge').textContent = '服务已停止'; $('luci-wired-badge').className = 'srunfusion-mode-pill';
+    showToast('演示模式：有线 PPPoE 会话已清理');
+  });
+  $('luci-save-global').addEventListener('click', () => showToast('演示模式：多链路聚合与 IPv6 配置已写入'));
+  $('luci-add-line').addEventListener('click', () => showToast('演示模式：已进入第二条线路编辑（支持双口分别认证聚合）'));
+  $('luci-log-refresh').addEventListener('click', () => showToast('演示模式：已重新抓取最新 500 条脱敏运行态日志'));
+  $('luci-mon-refresh').addEventListener('click', e => { e.preventDefault(); showToast('演示模式：已刷新实时链路与会话统计'); });
+
+  // Live ticker
+  setInterval(() => {
+    const dl = 720 + Math.round(Math.random() * 520);
+    const ul = 90 + Math.round(Math.random() * 90);
+    dlHistory.shift(); dlHistory.push(dl);
+    ulHistory.shift(); ulHistory.push(ul);
+    const dlStr = (dl / 1024).toFixed(2) + ' MB/s';
+    const ulStr = ul.toFixed(1) + ' KB/s';
+    $('win-dl-now').textContent = dlStr;
+    $('win-ul-now').textContent = ulStr;
+    $('win-sb-speed').textContent = `下载：${dlStr}  1.28 GB    上传：${ulStr}  142.0 MB`;
+    const wr = `${dl.toFixed(1)} KiB/s / ${ul.toFixed(1)} KiB/s`;
+    $('lmon-wired-rate').textContent = wr;
+    $('lsess-wired').textContent = wr;
+    if ($('wpage-monitor').classList.contains('active')) drawWinChart();
+  }, 1600);
+
+  // URL deep linking for screenshot capture & sharing
+  const q = new URLSearchParams(location.search);
+  if (q.get('platform')) setPlatform(q.get('platform'));
+  if (q.get('viewport')) setViewport(q.get('viewport'));
+  if (q.get('wtab')) setWinTab(q.get('wtab'));
+  if (q.get('stab')) setSettingTab(q.get('stab'));
+  if (q.get('wallpaper') === '1') {
+    $('win-wallpaper-chk').checked = true;
+    $('win-frame').classList.add('wallpaper-on');
+    $('win-wallpaper-state').textContent = '已启用';
+  }
+  if (q.get('ltab')) setLuciTab(q.get('ltab'));
+  if (q.get('lcol')) {
+    const col = q.get('lcol');
+    $('lcol-wifi').classList.toggle('hidden-mobile', col !== 'wifi');
+    $('lcol-pppoe').classList.toggle('hidden-mobile', col !== 'pppoe');
+    document.querySelectorAll('#luci-mobile-auth-sw .srunfusion-mobile-pill').forEach(b => b.classList.toggle('is-active', b.dataset.lcol === col));
+  }
+  if (q.get('lmcol')) {
+    const col = q.get('lmcol');
+    $('lmcol-wifi').classList.toggle('hidden-mobile', col !== 'wifi');
+    $('lmcol-pppoe').classList.toggle('hidden-mobile', col !== 'pppoe');
+    document.querySelectorAll('#luci-mobile-mon-sw .srunfusion-mobile-pill').forEach(b => b.classList.toggle('is-active', b.dataset.lmcol === col));
+  }
+  (q.get('expand') || '').split(',').filter(Boolean).forEach(id => {
+    const el = $(id);
+    if (el) el.open = true;
+  });
+
+  window.addEventListener('resize', () => {
+    updateSlider('platform-seg', 'platform-slider');
+    updateSlider('viewport-seg', 'viewport-slider');
+  });
+  requestAnimationFrame(() => {
+    updateSlider('platform-seg', 'platform-slider');
+    drawWinChart();
+  });
+})();
+</script>
+</body>
+</html>

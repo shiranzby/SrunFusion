@@ -1,0 +1,2348 @@
+{
+  "reference_sha256": "357762e06aff315f4af58cf115cc15e2594173c8356d811c9e8eba3a308362bf",
+  "encoding": [
+    {
+      "username": "24000001",
+      "mode": "s4",
+      "seconds": 0,
+      "expected": "7b53347d3138370d0a33363338333433343334333433343335",
+      "valid": true
+    },
+    {
+      "username": "24000001",
+      "mode": "srun3",
+      "seconds": 0,
+      "expected": "7b5352554e337d0d0a3638343434343435",
+      "valid": true
+    },
+    {
+      "username": "24000001",
+      "mode": "raw",
+      "seconds": 0,
+      "expected": "3234303030303031",
+      "valid": true
+    },
+    {
+      "username": "24000001",
+      "mode": "s4",
+      "seconds": 1,
+      "expected": "7b53347d3138380d0a33363338333433343334333433343335",
+      "valid": true
+    },
+    {
+      "username": "24000001",
+      "mode": "srun3",
+      "seconds": 1,
+      "expected": "7b5352554e337d0d0a3638343434343435",
+      "valid": true
+    },
+    {
+      "username": "24000001",
+      "mode": "raw",
+      "seconds": 1,
+      "expected": "3234303030303031",
+      "valid": true
+    },
+    {
+      "username": "24000001",
+      "mode": "s4",
+      "seconds": 3600,
+      "expected": "7b53347d6639370d0a33363338333433343334333433343335",
+      "valid": true
+    },
+    {
+      "username": "24000001",
+      "mode": "srun3",
+      "seconds": 3600,
+      "expected": "7b5352554e337d0d0a3638343434343435",
+      "valid": true
+    },
+    {
+      "username": "24000001",
+      "mode": "raw",
+      "seconds": 3600,
+      "expected": "3234303030303031",
+      "valid": true
+    },
+    {
+      "username": "24000001",
+      "mode": "s4",
+      "seconds": 28800,
+      "expected": "7b53347d373230370d0a33363338333433343334333433343335",
+      "valid": true
+    },
+    {
+      "username": "24000001",
+      "mode": "srun3",
+      "seconds": 28800,
+      "expected": "7b5352554e337d0d0a3638343434343435",
+      "valid": true
+    },
+    {
+      "username": "24000001",
+      "mode": "raw",
+      "seconds": 28800,
+      "expected": "3234303030303031",
+      "valid": true
+    },
+    {
+      "username": "24000001",
+      "mode": "s4",
+      "seconds": 45296,
+      "expected": "7b53347d623237370d0a33363338333433343334333433343335",
+      "valid": true
+    },
+    {
+      "username": "24000001",
+      "mode": "srun3",
+      "seconds": 45296,
+      "expected": "7b5352554e337d0d0a3638343434343435",
+      "valid": true
+    },
+    {
+      "username": "24000001",
+      "mode": "raw",
+      "seconds": 45296,
+      "expected": "3234303030303031",
+      "valid": true
+    },
+    {
+      "username": "24000001",
+      "mode": "s4",
+      "seconds": 86399,
+      "expected": "7b53347d31353330360d0a33363338333433343334333433343335",
+      "valid": true
+    },
+    {
+      "username": "24000001",
+      "mode": "srun3",
+      "seconds": 86399,
+      "expected": "7b5352554e337d0d0a3638343434343435",
+      "valid": true
+    },
+    {
+      "username": "24000001",
+      "mode": "raw",
+      "seconds": 86399,
+      "expected": "3234303030303031",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "s4",
+      "seconds": 0,
+      "expected": "7b53347d3138370d0a3336333833343334333433343334333540636d6363",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "srun3",
+      "seconds": 0,
+      "expected": "7b5352554e337d0d0a363834343434343540636d6363",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "raw",
+      "seconds": 0,
+      "expected": "323430303030303140636d6363",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "s4",
+      "seconds": 1,
+      "expected": "7b53347d3138380d0a3336333833343334333433343334333540636d6363",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "srun3",
+      "seconds": 1,
+      "expected": "7b5352554e337d0d0a363834343434343540636d6363",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "raw",
+      "seconds": 1,
+      "expected": "323430303030303140636d6363",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "s4",
+      "seconds": 3600,
+      "expected": "7b53347d6639370d0a3336333833343334333433343334333540636d6363",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "srun3",
+      "seconds": 3600,
+      "expected": "7b5352554e337d0d0a363834343434343540636d6363",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "raw",
+      "seconds": 3600,
+      "expected": "323430303030303140636d6363",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "s4",
+      "seconds": 28800,
+      "expected": "7b53347d373230370d0a3336333833343334333433343334333540636d6363",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "srun3",
+      "seconds": 28800,
+      "expected": "7b5352554e337d0d0a363834343434343540636d6363",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "raw",
+      "seconds": 28800,
+      "expected": "323430303030303140636d6363",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "s4",
+      "seconds": 45296,
+      "expected": "7b53347d623237370d0a3336333833343334333433343334333540636d6363",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "srun3",
+      "seconds": 45296,
+      "expected": "7b5352554e337d0d0a363834343434343540636d6363",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "raw",
+      "seconds": 45296,
+      "expected": "323430303030303140636d6363",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "s4",
+      "seconds": 86399,
+      "expected": "7b53347d31353330360d0a3336333833343334333433343334333540636d6363",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "srun3",
+      "seconds": 86399,
+      "expected": "7b5352554e337d0d0a363834343434343540636d6363",
+      "valid": true
+    },
+    {
+      "username": "24000001@cmcc",
+      "mode": "raw",
+      "seconds": 86399,
+      "expected": "323430303030303140636d6363",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "s4",
+      "seconds": 0,
+      "expected": "7b53347d3138390d0a36353332363636333364407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "srun3",
+      "seconds": 0,
+      "expected": "7b5352554e337d0d0a653266633d407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "raw",
+      "seconds": 0,
+      "expected": "612e625f39407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "s4",
+      "seconds": 1,
+      "expected": "7b53347d3138610d0a36353332363636333364407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "srun3",
+      "seconds": 1,
+      "expected": "7b5352554e337d0d0a653266633d407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "raw",
+      "seconds": 1,
+      "expected": "612e625f39407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "s4",
+      "seconds": 3600,
+      "expected": "7b53347d6639390d0a36353332363636333364407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "srun3",
+      "seconds": 3600,
+      "expected": "7b5352554e337d0d0a653266633d407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "raw",
+      "seconds": 3600,
+      "expected": "612e625f39407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "s4",
+      "seconds": 28800,
+      "expected": "7b53347d373230390d0a36353332363636333364407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "srun3",
+      "seconds": 28800,
+      "expected": "7b5352554e337d0d0a653266633d407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "raw",
+      "seconds": 28800,
+      "expected": "612e625f39407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "s4",
+      "seconds": 45296,
+      "expected": "7b53347d623237390d0a36353332363636333364407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "srun3",
+      "seconds": 45296,
+      "expected": "7b5352554e337d0d0a653266633d407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "raw",
+      "seconds": 45296,
+      "expected": "612e625f39407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "s4",
+      "seconds": 86399,
+      "expected": "7b53347d31353330380d0a36353332363636333364407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "srun3",
+      "seconds": 86399,
+      "expected": "7b5352554e337d0d0a653266633d407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a.b_9@stu.nchu.edu.cn",
+      "mode": "raw",
+      "seconds": 86399,
+      "expected": "612e625f39407374752e6e6368752e6564752e636e",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "s4",
+      "seconds": 0,
+      "expected": "7b53347d36310d0a363540624063",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "srun3",
+      "seconds": 0,
+      "expected": "7b5352554e337d0d0a6540624063",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "raw",
+      "seconds": 0,
+      "expected": "6140624063",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "s4",
+      "seconds": 1,
+      "expected": "7b53347d36320d0a363540624063",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "srun3",
+      "seconds": 1,
+      "expected": "7b5352554e337d0d0a6540624063",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "raw",
+      "seconds": 1,
+      "expected": "6140624063",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "s4",
+      "seconds": 3600,
+      "expected": "7b53347d6537310d0a363540624063",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "srun3",
+      "seconds": 3600,
+      "expected": "7b5352554e337d0d0a6540624063",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "raw",
+      "seconds": 3600,
+      "expected": "6140624063",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "s4",
+      "seconds": 28800,
+      "expected": "7b53347d373065310d0a363540624063",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "srun3",
+      "seconds": 28800,
+      "expected": "7b5352554e337d0d0a6540624063",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "raw",
+      "seconds": 28800,
+      "expected": "6140624063",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "s4",
+      "seconds": 45296,
+      "expected": "7b53347d623135310d0a363540624063",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "srun3",
+      "seconds": 45296,
+      "expected": "7b5352554e337d0d0a6540624063",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "raw",
+      "seconds": 45296,
+      "expected": "6140624063",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "s4",
+      "seconds": 86399,
+      "expected": "7b53347d31353165300d0a363540624063",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "srun3",
+      "seconds": 86399,
+      "expected": "7b5352554e337d0d0a6540624063",
+      "valid": true
+    },
+    {
+      "username": "a@b@c",
+      "mode": "raw",
+      "seconds": 86399,
+      "expected": "6140624063",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "s4",
+      "seconds": 0,
+      "expected": "7b53347d37610d0a376540636166e9",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "srun3",
+      "seconds": 0,
+      "expected": "7b5352554e337d0d0a7e40636166e9",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "raw",
+      "seconds": 0,
+      "expected": "7a40636166c3a9",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "s4",
+      "seconds": 1,
+      "expected": "7b53347d37620d0a376540636166e9",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "srun3",
+      "seconds": 1,
+      "expected": "7b5352554e337d0d0a7e40636166e9",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "raw",
+      "seconds": 1,
+      "expected": "7a40636166c3a9",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "s4",
+      "seconds": 3600,
+      "expected": "7b53347d6538610d0a376540636166e9",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "srun3",
+      "seconds": 3600,
+      "expected": "7b5352554e337d0d0a7e40636166e9",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "raw",
+      "seconds": 3600,
+      "expected": "7a40636166c3a9",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "s4",
+      "seconds": 28800,
+      "expected": "7b53347d373066610d0a376540636166e9",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "srun3",
+      "seconds": 28800,
+      "expected": "7b5352554e337d0d0a7e40636166e9",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "raw",
+      "seconds": 28800,
+      "expected": "7a40636166c3a9",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "s4",
+      "seconds": 45296,
+      "expected": "7b53347d623136610d0a376540636166e9",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "srun3",
+      "seconds": 45296,
+      "expected": "7b5352554e337d0d0a7e40636166e9",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "raw",
+      "seconds": 45296,
+      "expected": "7a40636166c3a9",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "s4",
+      "seconds": 86399,
+      "expected": "7b53347d31353166390d0a376540636166e9",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "srun3",
+      "seconds": 86399,
+      "expected": "7b5352554e337d0d0a7e40636166e9",
+      "valid": true
+    },
+    {
+      "username": "z@café",
+      "mode": "raw",
+      "seconds": 86399,
+      "expected": "7a40636166c3a9",
+      "valid": true
+    },
+    {
+      "username": "z@校园",
+      "mode": "s4",
+      "seconds": 0,
+      "expected": "",
+      "valid": false
+    },
+    {
+      "username": "z@校园",
+      "mode": "srun3",
+      "seconds": 0,
+      "expected": "",
+      "valid": false
+    },
+    {
+      "username": "z@校园",
+      "mode": "raw",
+      "seconds": 0,
+      "expected": "7a40e6a0a1e59bad",
+      "valid": true
+    },
+    {
+      "username": "z@校园",
+      "mode": "s4",
+      "seconds": 1,
+      "expected": "",
+      "valid": false
+    },
+    {
+      "username": "z@校园",
+      "mode": "srun3",
+      "seconds": 1,
+      "expected": "",
+      "valid": false
+    },
+    {
+      "username": "z@校园",
+      "mode": "raw",
+      "seconds": 1,
+      "expected": "7a40e6a0a1e59bad",
+      "valid": true
+    },
+    {
+      "username": "z@校园",
+      "mode": "s4",
+      "seconds": 3600,
+      "expected": "",
+      "valid": false
+    },
+    {
+      "username": "z@校园",
+      "mode": "srun3",
+      "seconds": 3600,
+      "expected": "",
+      "valid": false
+    },
+    {
+      "username": "z@校园",
+      "mode": "raw",
+      "seconds": 3600,
+      "expected": "7a40e6a0a1e59bad",
+      "valid": true
+    },
+    {
+      "username": "z@校园",
+      "mode": "s4",
+      "seconds": 28800,
+      "expected": "",
+      "valid": false
+    },
+    {
+      "username": "z@校园",
+      "mode": "srun3",
+      "seconds": 28800,
+      "expected": "",
+      "valid": false
+    },
+    {
+      "username": "z@校园",
+      "mode": "raw",
+      "seconds": 28800,
+      "expected": "7a40e6a0a1e59bad",
+      "valid": true
+    },
+    {
+      "username": "z@校园",
+      "mode": "s4",
+      "seconds": 45296,
+      "expected": "",
+      "valid": false
+    },
+    {
+      "username": "z@校园",
+      "mode": "srun3",
+      "seconds": 45296,
+      "expected": "",
+      "valid": false
+    },
+    {
+      "username": "z@校园",
+      "mode": "raw",
+      "seconds": 45296,
+      "expected": "7a40e6a0a1e59bad",
+      "valid": true
+    },
+    {
+      "username": "z@校园",
+      "mode": "s4",
+      "seconds": 86399,
+      "expected": "",
+      "valid": false
+    },
+    {
+      "username": "z@校园",
+      "mode": "srun3",
+      "seconds": 86399,
+      "expected": "",
+      "valid": false
+    },
+    {
+      "username": "z@校园",
+      "mode": "raw",
+      "seconds": 86399,
+      "expected": "7a40e6a0a1e59bad",
+      "valid": true
+    }
+  ],
+  "config": [
+    {
+      "name": "minimal",
+      "input": {
+        "version": "7.1",
+        "physical_interface": "eth0",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10
+          }
+        ]
+      },
+      "expected": {
+        "version": "7.1",
+        "physical_interface": "eth0",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10,
+            "enabled": true,
+            "ipv6_enabled": true,
+            "weight": 1,
+            "mac": "56:ee:ec:1e:05:bb",
+            "label": "primary"
+          }
+        ],
+        "time": {},
+        "routing": {},
+        "ipv6": {},
+        "dns": {}
+      }
+    },
+    {
+      "name": "missing-physical",
+      "input": {
+        "version": "7.1",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10
+          }
+        ]
+      },
+      "expected": {
+        "version": "7.1",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10,
+            "enabled": true,
+            "ipv6_enabled": true,
+            "weight": 1,
+            "mac": "56:ee:ec:1e:05:bb",
+            "label": "primary"
+          }
+        ],
+        "physical_interface": "eth0",
+        "time": {},
+        "routing": {},
+        "ipv6": {},
+        "dns": {}
+      }
+    },
+    {
+      "name": "no-profiles",
+      "input": {
+        "version": "7.1",
+        "physical_interface": "eth0"
+      },
+      "expected": {
+        "version": "7.1",
+        "physical_interface": "eth0",
+        "profiles": [],
+        "time": {},
+        "routing": {},
+        "ipv6": {},
+        "dns": {}
+      }
+    },
+    {
+      "name": "alias-0",
+      "input": {
+        "version": "7.1",
+        "physical_interface": "eth0",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10,
+            "alias": ""
+          }
+        ]
+      },
+      "expected": {
+        "version": "7.1",
+        "physical_interface": "eth0",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10,
+            "alias": "",
+            "enabled": true,
+            "ipv6_enabled": true,
+            "weight": 1,
+            "mac": "56:ee:ec:1e:05:bb",
+            "label": "primary"
+          }
+        ],
+        "time": {},
+        "routing": {},
+        "ipv6": {},
+        "dns": {}
+      }
+    },
+    {
+      "name": "alias-4",
+      "input": {
+        "version": "7.1",
+        "physical_interface": "eth0",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10,
+            "alias": "账号备注"
+          }
+        ]
+      },
+      "expected": {
+        "version": "7.1",
+        "physical_interface": "eth0",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10,
+            "alias": "账号备注",
+            "enabled": true,
+            "ipv6_enabled": true,
+            "weight": 1,
+            "mac": "56:ee:ec:1e:05:bb",
+            "label": "primary"
+          }
+        ],
+        "time": {},
+        "routing": {},
+        "ipv6": {},
+        "dns": {}
+      }
+    },
+    {
+      "name": "empty-label-disabled-unknown",
+      "input": {
+        "version": "7.1",
+        "physical_interface": "eth0",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10,
+            "label": "",
+            "enabled": false,
+            "ipv6_enabled": false,
+            "weight": 3,
+            "vendor_extra": {
+              "keep": 1
+            }
+          }
+        ],
+        "vendor_extra": {
+          "retained": true
+        }
+      },
+      "expected": {
+        "version": "7.1",
+        "physical_interface": "eth0",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10,
+            "label": "",
+            "enabled": false,
+            "ipv6_enabled": false,
+            "weight": 3,
+            "vendor_extra": {
+              "keep": 1
+            },
+            "mac": "56:ee:ec:1e:05:bb"
+          }
+        ],
+        "vendor_extra": {
+          "retained": true
+        },
+        "time": {},
+        "routing": {},
+        "ipv6": {},
+        "dns": {}
+      }
+    },
+    {
+      "name": "two-accounts-balanced",
+      "input": {
+        "version": "7.1",
+        "physical_interface": "eth0",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10
+          },
+          {
+            "id": "secondary",
+            "username": "synthetic-b",
+            "password": "synthetic-b.",
+            "unit": 11,
+            "alias": "B"
+          }
+        ],
+        "time": {
+          "sources": [
+            "ntp://10.1.1.1",
+            "http://10.1.88.4/"
+          ],
+          "bootstrap_protocol": "srun3"
+        },
+        "routing": {
+          "enabled": true,
+          "policy": "balanced"
+        },
+        "ipv6": {
+          "mode": "auto",
+          "devices": [
+            "02:00:00:00:00:01"
+          ]
+        }
+      },
+      "expected": {
+        "version": "7.1",
+        "physical_interface": "eth0",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10,
+            "enabled": true,
+            "ipv6_enabled": true,
+            "weight": 1,
+            "mac": "56:ee:ec:1e:05:bb",
+            "label": "primary"
+          },
+          {
+            "id": "secondary",
+            "username": "synthetic-b",
+            "password": "synthetic-b.",
+            "unit": 11,
+            "alias": "B",
+            "enabled": true,
+            "ipv6_enabled": true,
+            "weight": 1,
+            "mac": "ee:f1:3d:fc:06:26",
+            "label": "secondary"
+          }
+        ],
+        "time": {
+          "sources": [
+            "ntp://10.1.1.1",
+            "http://10.1.88.4/"
+          ],
+          "bootstrap_protocol": "srun3"
+        },
+        "routing": {
+          "enabled": true,
+          "policy": "balanced"
+        },
+        "ipv6": {
+          "mode": "auto",
+          "devices": [
+            "02:00:00:00:00:01"
+          ]
+        },
+        "dns": {}
+      }
+    },
+    {
+      "name": "two-accounts-equal",
+      "input": {
+        "version": "7.1",
+        "physical_interface": "eth0",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10
+          },
+          {
+            "id": "secondary",
+            "username": "synthetic-b",
+            "password": "synthetic-b.",
+            "unit": 11,
+            "alias": "B"
+          }
+        ],
+        "time": {
+          "sources": [
+            "ntp://10.1.1.1",
+            "http://10.1.88.4/"
+          ],
+          "bootstrap_protocol": "srun3"
+        },
+        "routing": {
+          "enabled": true,
+          "policy": "equal"
+        },
+        "ipv6": {
+          "mode": "auto",
+          "devices": [
+            "02:00:00:00:00:01"
+          ]
+        }
+      },
+      "expected": {
+        "version": "7.1",
+        "physical_interface": "eth0",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10,
+            "enabled": true,
+            "ipv6_enabled": true,
+            "weight": 1,
+            "mac": "56:ee:ec:1e:05:bb",
+            "label": "primary"
+          },
+          {
+            "id": "secondary",
+            "username": "synthetic-b",
+            "password": "synthetic-b.",
+            "unit": 11,
+            "alias": "B",
+            "enabled": true,
+            "ipv6_enabled": true,
+            "weight": 1,
+            "mac": "ee:f1:3d:fc:06:26",
+            "label": "secondary"
+          }
+        ],
+        "time": {
+          "sources": [
+            "ntp://10.1.1.1",
+            "http://10.1.88.4/"
+          ],
+          "bootstrap_protocol": "srun3"
+        },
+        "routing": {
+          "enabled": true,
+          "policy": "equal"
+        },
+        "ipv6": {
+          "mode": "auto",
+          "devices": [
+            "02:00:00:00:00:01"
+          ]
+        },
+        "dns": {}
+      }
+    },
+    {
+      "name": "two-accounts-round_robin",
+      "input": {
+        "version": "7.1",
+        "physical_interface": "eth0",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10
+          },
+          {
+            "id": "secondary",
+            "username": "synthetic-b",
+            "password": "synthetic-b.",
+            "unit": 11,
+            "alias": "B"
+          }
+        ],
+        "time": {
+          "sources": [
+            "ntp://10.1.1.1",
+            "http://10.1.88.4/"
+          ],
+          "bootstrap_protocol": "srun3"
+        },
+        "routing": {
+          "enabled": true,
+          "policy": "round_robin"
+        },
+        "ipv6": {
+          "mode": "auto",
+          "devices": [
+            "02:00:00:00:00:01"
+          ]
+        }
+      },
+      "expected": {
+        "version": "7.1",
+        "physical_interface": "eth0",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10,
+            "enabled": true,
+            "ipv6_enabled": true,
+            "weight": 1,
+            "mac": "56:ee:ec:1e:05:bb",
+            "label": "primary"
+          },
+          {
+            "id": "secondary",
+            "username": "synthetic-b",
+            "password": "synthetic-b.",
+            "unit": 11,
+            "alias": "B",
+            "enabled": true,
+            "ipv6_enabled": true,
+            "weight": 1,
+            "mac": "ee:f1:3d:fc:06:26",
+            "label": "secondary"
+          }
+        ],
+        "time": {
+          "sources": [
+            "ntp://10.1.1.1",
+            "http://10.1.88.4/"
+          ],
+          "bootstrap_protocol": "srun3"
+        },
+        "routing": {
+          "enabled": true,
+          "policy": "round_robin"
+        },
+        "ipv6": {
+          "mode": "auto",
+          "devices": [
+            "02:00:00:00:00:01"
+          ]
+        },
+        "dns": {}
+      }
+    },
+    {
+      "name": "two-accounts-primary",
+      "input": {
+        "version": "7.1",
+        "physical_interface": "eth0",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10
+          },
+          {
+            "id": "secondary",
+            "username": "synthetic-b",
+            "password": "synthetic-b.",
+            "unit": 11,
+            "alias": "B"
+          }
+        ],
+        "time": {
+          "sources": [
+            "ntp://10.1.1.1",
+            "http://10.1.88.4/"
+          ],
+          "bootstrap_protocol": "srun3"
+        },
+        "routing": {
+          "enabled": true,
+          "policy": "primary"
+        },
+        "ipv6": {
+          "mode": "auto",
+          "devices": [
+            "02:00:00:00:00:01"
+          ]
+        }
+      },
+      "expected": {
+        "version": "7.1",
+        "physical_interface": "eth0",
+        "profiles": [
+          {
+            "id": "primary",
+            "username": "synthetic-account@cmcc",
+            "password": "synthetic-secret.",
+            "unit": 10,
+            "enabled": true,
+            "ipv6_enabled": true,
+            "weight": 1,
+            "mac": "56:ee:ec:1e:05:bb",
+            "label": "primary"
+          },
+          {
+            "id": "secondary",
+            "username": "synthetic-b",
+            "password": "synthetic-b.",
+            "unit": 11,
+            "alias": "B",
+            "enabled": true,
+            "ipv6_enabled": true,
+            "weight": 1,
+            "mac": "ee:f1:3d:fc:06:26",
+            "label": "secondary"
+          }
+        ],
+        "time": {
+          "sources": [
+            "ntp://10.1.1.1",
+            "http://10.1.88.4/"
+          ],
+          "bootstrap_protocol": "srun3"
+        },
+        "routing": {
+          "enabled": true,
+          "policy": "primary"
+        },
+        "ipv6": {
+          "mode": "auto",
+          "devices": [
+            "02:00:00:00:00:01"
+          ]
+        },
+        "dns": {}
+      }
+    }
+  ],
+  "quoting": [
+    {
+      "value": "00",
+      "expected": "\"\\000\""
+    },
+    {
+      "value": "01",
+      "expected": "\"\\001\""
+    },
+    {
+      "value": "02",
+      "expected": "\"\\002\""
+    },
+    {
+      "value": "03",
+      "expected": "\"\\003\""
+    },
+    {
+      "value": "04",
+      "expected": "\"\\004\""
+    },
+    {
+      "value": "05",
+      "expected": "\"\\005\""
+    },
+    {
+      "value": "06",
+      "expected": "\"\\006\""
+    },
+    {
+      "value": "07",
+      "expected": "\"\\007\""
+    },
+    {
+      "value": "08",
+      "expected": "\"\\010\""
+    },
+    {
+      "value": "09",
+      "expected": "\"\\011\""
+    },
+    {
+      "value": "0a",
+      "expected": "\"\\012\""
+    },
+    {
+      "value": "0b",
+      "expected": "\"\\013\""
+    },
+    {
+      "value": "0c",
+      "expected": "\"\\014\""
+    },
+    {
+      "value": "0d",
+      "expected": "\"\\015\""
+    },
+    {
+      "value": "0e",
+      "expected": "\"\\016\""
+    },
+    {
+      "value": "0f",
+      "expected": "\"\\017\""
+    },
+    {
+      "value": "10",
+      "expected": "\"\\020\""
+    },
+    {
+      "value": "11",
+      "expected": "\"\\021\""
+    },
+    {
+      "value": "12",
+      "expected": "\"\\022\""
+    },
+    {
+      "value": "13",
+      "expected": "\"\\023\""
+    },
+    {
+      "value": "14",
+      "expected": "\"\\024\""
+    },
+    {
+      "value": "15",
+      "expected": "\"\\025\""
+    },
+    {
+      "value": "16",
+      "expected": "\"\\026\""
+    },
+    {
+      "value": "17",
+      "expected": "\"\\027\""
+    },
+    {
+      "value": "18",
+      "expected": "\"\\030\""
+    },
+    {
+      "value": "19",
+      "expected": "\"\\031\""
+    },
+    {
+      "value": "1a",
+      "expected": "\"\\032\""
+    },
+    {
+      "value": "1b",
+      "expected": "\"\\033\""
+    },
+    {
+      "value": "1c",
+      "expected": "\"\\034\""
+    },
+    {
+      "value": "1d",
+      "expected": "\"\\035\""
+    },
+    {
+      "value": "1e",
+      "expected": "\"\\036\""
+    },
+    {
+      "value": "1f",
+      "expected": "\"\\037\""
+    },
+    {
+      "value": "20",
+      "expected": "\" \""
+    },
+    {
+      "value": "21",
+      "expected": "\"!\""
+    },
+    {
+      "value": "22",
+      "expected": "\"\\042\""
+    },
+    {
+      "value": "23",
+      "expected": "\"#\""
+    },
+    {
+      "value": "24",
+      "expected": "\"$\""
+    },
+    {
+      "value": "25",
+      "expected": "\"%\""
+    },
+    {
+      "value": "26",
+      "expected": "\"&\""
+    },
+    {
+      "value": "27",
+      "expected": "\"'\""
+    },
+    {
+      "value": "28",
+      "expected": "\"(\""
+    },
+    {
+      "value": "29",
+      "expected": "\")\""
+    },
+    {
+      "value": "2a",
+      "expected": "\"*\""
+    },
+    {
+      "value": "2b",
+      "expected": "\"+\""
+    },
+    {
+      "value": "2c",
+      "expected": "\",\""
+    },
+    {
+      "value": "2d",
+      "expected": "\"-\""
+    },
+    {
+      "value": "2e",
+      "expected": "\".\""
+    },
+    {
+      "value": "2f",
+      "expected": "\"/\""
+    },
+    {
+      "value": "30",
+      "expected": "\"0\""
+    },
+    {
+      "value": "31",
+      "expected": "\"1\""
+    },
+    {
+      "value": "32",
+      "expected": "\"2\""
+    },
+    {
+      "value": "33",
+      "expected": "\"3\""
+    },
+    {
+      "value": "34",
+      "expected": "\"4\""
+    },
+    {
+      "value": "35",
+      "expected": "\"5\""
+    },
+    {
+      "value": "36",
+      "expected": "\"6\""
+    },
+    {
+      "value": "37",
+      "expected": "\"7\""
+    },
+    {
+      "value": "38",
+      "expected": "\"8\""
+    },
+    {
+      "value": "39",
+      "expected": "\"9\""
+    },
+    {
+      "value": "3a",
+      "expected": "\":\""
+    },
+    {
+      "value": "3b",
+      "expected": "\";\""
+    },
+    {
+      "value": "3c",
+      "expected": "\"<\""
+    },
+    {
+      "value": "3d",
+      "expected": "\"=\""
+    },
+    {
+      "value": "3e",
+      "expected": "\">\""
+    },
+    {
+      "value": "3f",
+      "expected": "\"?\""
+    },
+    {
+      "value": "40",
+      "expected": "\"@\""
+    },
+    {
+      "value": "41",
+      "expected": "\"A\""
+    },
+    {
+      "value": "42",
+      "expected": "\"B\""
+    },
+    {
+      "value": "43",
+      "expected": "\"C\""
+    },
+    {
+      "value": "44",
+      "expected": "\"D\""
+    },
+    {
+      "value": "45",
+      "expected": "\"E\""
+    },
+    {
+      "value": "46",
+      "expected": "\"F\""
+    },
+    {
+      "value": "47",
+      "expected": "\"G\""
+    },
+    {
+      "value": "48",
+      "expected": "\"H\""
+    },
+    {
+      "value": "49",
+      "expected": "\"I\""
+    },
+    {
+      "value": "4a",
+      "expected": "\"J\""
+    },
+    {
+      "value": "4b",
+      "expected": "\"K\""
+    },
+    {
+      "value": "4c",
+      "expected": "\"L\""
+    },
+    {
+      "value": "4d",
+      "expected": "\"M\""
+    },
+    {
+      "value": "4e",
+      "expected": "\"N\""
+    },
+    {
+      "value": "4f",
+      "expected": "\"O\""
+    },
+    {
+      "value": "50",
+      "expected": "\"P\""
+    },
+    {
+      "value": "51",
+      "expected": "\"Q\""
+    },
+    {
+      "value": "52",
+      "expected": "\"R\""
+    },
+    {
+      "value": "53",
+      "expected": "\"S\""
+    },
+    {
+      "value": "54",
+      "expected": "\"T\""
+    },
+    {
+      "value": "55",
+      "expected": "\"U\""
+    },
+    {
+      "value": "56",
+      "expected": "\"V\""
+    },
+    {
+      "value": "57",
+      "expected": "\"W\""
+    },
+    {
+      "value": "58",
+      "expected": "\"X\""
+    },
+    {
+      "value": "59",
+      "expected": "\"Y\""
+    },
+    {
+      "value": "5a",
+      "expected": "\"Z\""
+    },
+    {
+      "value": "5b",
+      "expected": "\"[\""
+    },
+    {
+      "value": "5c",
+      "expected": "\"\\134\""
+    },
+    {
+      "value": "5d",
+      "expected": "\"]\""
+    },
+    {
+      "value": "5e",
+      "expected": "\"^\""
+    },
+    {
+      "value": "5f",
+      "expected": "\"_\""
+    },
+    {
+      "value": "60",
+      "expected": "\"`\""
+    },
+    {
+      "value": "61",
+      "expected": "\"a\""
+    },
+    {
+      "value": "62",
+      "expected": "\"b\""
+    },
+    {
+      "value": "63",
+      "expected": "\"c\""
+    },
+    {
+      "value": "64",
+      "expected": "\"d\""
+    },
+    {
+      "value": "65",
+      "expected": "\"e\""
+    },
+    {
+      "value": "66",
+      "expected": "\"f\""
+    },
+    {
+      "value": "67",
+      "expected": "\"g\""
+    },
+    {
+      "value": "68",
+      "expected": "\"h\""
+    },
+    {
+      "value": "69",
+      "expected": "\"i\""
+    },
+    {
+      "value": "6a",
+      "expected": "\"j\""
+    },
+    {
+      "value": "6b",
+      "expected": "\"k\""
+    },
+    {
+      "value": "6c",
+      "expected": "\"l\""
+    },
+    {
+      "value": "6d",
+      "expected": "\"m\""
+    },
+    {
+      "value": "6e",
+      "expected": "\"n\""
+    },
+    {
+      "value": "6f",
+      "expected": "\"o\""
+    },
+    {
+      "value": "70",
+      "expected": "\"p\""
+    },
+    {
+      "value": "71",
+      "expected": "\"q\""
+    },
+    {
+      "value": "72",
+      "expected": "\"r\""
+    },
+    {
+      "value": "73",
+      "expected": "\"s\""
+    },
+    {
+      "value": "74",
+      "expected": "\"t\""
+    },
+    {
+      "value": "75",
+      "expected": "\"u\""
+    },
+    {
+      "value": "76",
+      "expected": "\"v\""
+    },
+    {
+      "value": "77",
+      "expected": "\"w\""
+    },
+    {
+      "value": "78",
+      "expected": "\"x\""
+    },
+    {
+      "value": "79",
+      "expected": "\"y\""
+    },
+    {
+      "value": "7a",
+      "expected": "\"z\""
+    },
+    {
+      "value": "7b",
+      "expected": "\"{\""
+    },
+    {
+      "value": "7c",
+      "expected": "\"|\""
+    },
+    {
+      "value": "7d",
+      "expected": "\"}\""
+    },
+    {
+      "value": "7e",
+      "expected": "\"~\""
+    },
+    {
+      "value": "7f",
+      "expected": "\"\\177\""
+    },
+    {
+      "value": "80",
+      "expected": "\"\\200\""
+    },
+    {
+      "value": "81",
+      "expected": "\"\\201\""
+    },
+    {
+      "value": "82",
+      "expected": "\"\\202\""
+    },
+    {
+      "value": "83",
+      "expected": "\"\\203\""
+    },
+    {
+      "value": "84",
+      "expected": "\"\\204\""
+    },
+    {
+      "value": "85",
+      "expected": "\"\\205\""
+    },
+    {
+      "value": "86",
+      "expected": "\"\\206\""
+    },
+    {
+      "value": "87",
+      "expected": "\"\\207\""
+    },
+    {
+      "value": "88",
+      "expected": "\"\\210\""
+    },
+    {
+      "value": "89",
+      "expected": "\"\\211\""
+    },
+    {
+      "value": "8a",
+      "expected": "\"\\212\""
+    },
+    {
+      "value": "8b",
+      "expected": "\"\\213\""
+    },
+    {
+      "value": "8c",
+      "expected": "\"\\214\""
+    },
+    {
+      "value": "8d",
+      "expected": "\"\\215\""
+    },
+    {
+      "value": "8e",
+      "expected": "\"\\216\""
+    },
+    {
+      "value": "8f",
+      "expected": "\"\\217\""
+    },
+    {
+      "value": "90",
+      "expected": "\"\\220\""
+    },
+    {
+      "value": "91",
+      "expected": "\"\\221\""
+    },
+    {
+      "value": "92",
+      "expected": "\"\\222\""
+    },
+    {
+      "value": "93",
+      "expected": "\"\\223\""
+    },
+    {
+      "value": "94",
+      "expected": "\"\\224\""
+    },
+    {
+      "value": "95",
+      "expected": "\"\\225\""
+    },
+    {
+      "value": "96",
+      "expected": "\"\\226\""
+    },
+    {
+      "value": "97",
+      "expected": "\"\\227\""
+    },
+    {
+      "value": "98",
+      "expected": "\"\\230\""
+    },
+    {
+      "value": "99",
+      "expected": "\"\\231\""
+    },
+    {
+      "value": "9a",
+      "expected": "\"\\232\""
+    },
+    {
+      "value": "9b",
+      "expected": "\"\\233\""
+    },
+    {
+      "value": "9c",
+      "expected": "\"\\234\""
+    },
+    {
+      "value": "9d",
+      "expected": "\"\\235\""
+    },
+    {
+      "value": "9e",
+      "expected": "\"\\236\""
+    },
+    {
+      "value": "9f",
+      "expected": "\"\\237\""
+    },
+    {
+      "value": "a0",
+      "expected": "\"\\240\""
+    },
+    {
+      "value": "a1",
+      "expected": "\"\\241\""
+    },
+    {
+      "value": "a2",
+      "expected": "\"\\242\""
+    },
+    {
+      "value": "a3",
+      "expected": "\"\\243\""
+    },
+    {
+      "value": "a4",
+      "expected": "\"\\244\""
+    },
+    {
+      "value": "a5",
+      "expected": "\"\\245\""
+    },
+    {
+      "value": "a6",
+      "expected": "\"\\246\""
+    },
+    {
+      "value": "a7",
+      "expected": "\"\\247\""
+    },
+    {
+      "value": "a8",
+      "expected": "\"\\250\""
+    },
+    {
+      "value": "a9",
+      "expected": "\"\\251\""
+    },
+    {
+      "value": "aa",
+      "expected": "\"\\252\""
+    },
+    {
+      "value": "ab",
+      "expected": "\"\\253\""
+    },
+    {
+      "value": "ac",
+      "expected": "\"\\254\""
+    },
+    {
+      "value": "ad",
+      "expected": "\"\\255\""
+    },
+    {
+      "value": "ae",
+      "expected": "\"\\256\""
+    },
+    {
+      "value": "af",
+      "expected": "\"\\257\""
+    },
+    {
+      "value": "b0",
+      "expected": "\"\\260\""
+    },
+    {
+      "value": "b1",
+      "expected": "\"\\261\""
+    },
+    {
+      "value": "b2",
+      "expected": "\"\\262\""
+    },
+    {
+      "value": "b3",
+      "expected": "\"\\263\""
+    },
+    {
+      "value": "b4",
+      "expected": "\"\\264\""
+    },
+    {
+      "value": "b5",
+      "expected": "\"\\265\""
+    },
+    {
+      "value": "b6",
+      "expected": "\"\\266\""
+    },
+    {
+      "value": "b7",
+      "expected": "\"\\267\""
+    },
+    {
+      "value": "b8",
+      "expected": "\"\\270\""
+    },
+    {
+      "value": "b9",
+      "expected": "\"\\271\""
+    },
+    {
+      "value": "ba",
+      "expected": "\"\\272\""
+    },
+    {
+      "value": "bb",
+      "expected": "\"\\273\""
+    },
+    {
+      "value": "bc",
+      "expected": "\"\\274\""
+    },
+    {
+      "value": "bd",
+      "expected": "\"\\275\""
+    },
+    {
+      "value": "be",
+      "expected": "\"\\276\""
+    },
+    {
+      "value": "bf",
+      "expected": "\"\\277\""
+    },
+    {
+      "value": "c0",
+      "expected": "\"\\300\""
+    },
+    {
+      "value": "c1",
+      "expected": "\"\\301\""
+    },
+    {
+      "value": "c2",
+      "expected": "\"\\302\""
+    },
+    {
+      "value": "c3",
+      "expected": "\"\\303\""
+    },
+    {
+      "value": "c4",
+      "expected": "\"\\304\""
+    },
+    {
+      "value": "c5",
+      "expected": "\"\\305\""
+    },
+    {
+      "value": "c6",
+      "expected": "\"\\306\""
+    },
+    {
+      "value": "c7",
+      "expected": "\"\\307\""
+    },
+    {
+      "value": "c8",
+      "expected": "\"\\310\""
+    },
+    {
+      "value": "c9",
+      "expected": "\"\\311\""
+    },
+    {
+      "value": "ca",
+      "expected": "\"\\312\""
+    },
+    {
+      "value": "cb",
+      "expected": "\"\\313\""
+    },
+    {
+      "value": "cc",
+      "expected": "\"\\314\""
+    },
+    {
+      "value": "cd",
+      "expected": "\"\\315\""
+    },
+    {
+      "value": "ce",
+      "expected": "\"\\316\""
+    },
+    {
+      "value": "cf",
+      "expected": "\"\\317\""
+    },
+    {
+      "value": "d0",
+      "expected": "\"\\320\""
+    },
+    {
+      "value": "d1",
+      "expected": "\"\\321\""
+    },
+    {
+      "value": "d2",
+      "expected": "\"\\322\""
+    },
+    {
+      "value": "d3",
+      "expected": "\"\\323\""
+    },
+    {
+      "value": "d4",
+      "expected": "\"\\324\""
+    },
+    {
+      "value": "d5",
+      "expected": "\"\\325\""
+    },
+    {
+      "value": "d6",
+      "expected": "\"\\326\""
+    },
+    {
+      "value": "d7",
+      "expected": "\"\\327\""
+    },
+    {
+      "value": "d8",
+      "expected": "\"\\330\""
+    },
+    {
+      "value": "d9",
+      "expected": "\"\\331\""
+    },
+    {
+      "value": "da",
+      "expected": "\"\\332\""
+    },
+    {
+      "value": "db",
+      "expected": "\"\\333\""
+    },
+    {
+      "value": "dc",
+      "expected": "\"\\334\""
+    },
+    {
+      "value": "dd",
+      "expected": "\"\\335\""
+    },
+    {
+      "value": "de",
+      "expected": "\"\\336\""
+    },
+    {
+      "value": "df",
+      "expected": "\"\\337\""
+    },
+    {
+      "value": "e0",
+      "expected": "\"\\340\""
+    },
+    {
+      "value": "e1",
+      "expected": "\"\\341\""
+    },
+    {
+      "value": "e2",
+      "expected": "\"\\342\""
+    },
+    {
+      "value": "e3",
+      "expected": "\"\\343\""
+    },
+    {
+      "value": "e4",
+      "expected": "\"\\344\""
+    },
+    {
+      "value": "e5",
+      "expected": "\"\\345\""
+    },
+    {
+      "value": "e6",
+      "expected": "\"\\346\""
+    },
+    {
+      "value": "e7",
+      "expected": "\"\\347\""
+    },
+    {
+      "value": "e8",
+      "expected": "\"\\350\""
+    },
+    {
+      "value": "e9",
+      "expected": "\"\\351\""
+    },
+    {
+      "value": "ea",
+      "expected": "\"\\352\""
+    },
+    {
+      "value": "eb",
+      "expected": "\"\\353\""
+    },
+    {
+      "value": "ec",
+      "expected": "\"\\354\""
+    },
+    {
+      "value": "ed",
+      "expected": "\"\\355\""
+    },
+    {
+      "value": "ee",
+      "expected": "\"\\356\""
+    },
+    {
+      "value": "ef",
+      "expected": "\"\\357\""
+    },
+    {
+      "value": "f0",
+      "expected": "\"\\360\""
+    },
+    {
+      "value": "f1",
+      "expected": "\"\\361\""
+    },
+    {
+      "value": "f2",
+      "expected": "\"\\362\""
+    },
+    {
+      "value": "f3",
+      "expected": "\"\\363\""
+    },
+    {
+      "value": "f4",
+      "expected": "\"\\364\""
+    },
+    {
+      "value": "f5",
+      "expected": "\"\\365\""
+    },
+    {
+      "value": "f6",
+      "expected": "\"\\366\""
+    },
+    {
+      "value": "f7",
+      "expected": "\"\\367\""
+    },
+    {
+      "value": "f8",
+      "expected": "\"\\370\""
+    },
+    {
+      "value": "f9",
+      "expected": "\"\\371\""
+    },
+    {
+      "value": "fa",
+      "expected": "\"\\372\""
+    },
+    {
+      "value": "fb",
+      "expected": "\"\\373\""
+    },
+    {
+      "value": "fc",
+      "expected": "\"\\374\""
+    },
+    {
+      "value": "fd",
+      "expected": "\"\\375\""
+    },
+    {
+      "value": "fe",
+      "expected": "\"\\376\""
+    },
+    {
+      "value": "ff",
+      "expected": "\"\\377\""
+    }
+  ]
+}

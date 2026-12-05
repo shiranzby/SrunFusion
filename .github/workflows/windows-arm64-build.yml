@@ -1,0 +1,83 @@
+name: Build & Verify Windows ARM64 SrunFusion
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "windows-client/srunfusion/**"
+      - ".github/workflows/windows-arm64-build.yml"
+
+jobs:
+  build-windows-arm64:
+    name: Build & Test Windows ARM64 (aarch64-pc-windows-msvc)
+    runs-on: windows-11-arm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain (aarch64-pc-windows-msvc)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-pc-windows-msvc
+
+      - name: Run workspace unit tests on native Windows ARM64
+        shell: pwsh
+        run: |
+          Push-Location windows-client/srunfusion
+          try {
+            cargo test --workspace --locked --target aarch64-pc-windows-msvc --target-dir "$env:TEMP\srunfusion-arm64-target" -- --skip legacy_tls::tests
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+
+      - name: Build release Windows ARM64 executable
+        shell: pwsh
+        run: |
+          Push-Location windows-client/srunfusion
+          try {
+            cargo build --release --locked --target aarch64-pc-windows-msvc --target-dir "$env:TEMP\srunfusion-arm64-target"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+          $src = Join-Path "$env:TEMP\srunfusion-arm64-target" "aarch64-pc-windows-msvc\release\SrunFusion.exe"
+          $outDir = "windows-client\srunfusion\dist"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $dst = Join-Path $outDir "SrunFusion_1.0.0_windows_arm64.exe"
+          Copy-Item -Force $src $dst
+
+      - name: Verify PE ARM64 machine header, VersionInfo, and SHA-256
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path "windows-client\srunfusion\dist\SrunFusion_1.0.0_windows_arm64.exe"
+          $bytes = [IO.File]::ReadAllBytes($exe)
+          $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
+          $machine = [BitConverter]::ToUInt16($bytes, $peOffset + 4)
+          Write-Output ("PE_MACHINE=0x{0:X4}" -f $machine)
+          if ($machine -ne 0xAA64) { throw "Expected ARM64 PE Machine 0xAA64, got 0x$($machine.ToString('X4'))" }
+
+          $vi = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+          Write-Output "FileVersion=$($vi.FileVersion)"
+          Write-Output "LegalCopyright=$($vi.LegalCopyright)"
+          Write-Output "FileDescription=$($vi.FileDescription)"
+          if ($vi.FileVersion -ne "1.0.0") { throw "Unexpected FileVersion: $($vi.FileVersion)" }
+          if ($vi.LegalCopyright -ne "author: shiran") { throw "Unexpected LegalCopyright: $($vi.LegalCopyright)" }
+          if ($vi.FileDescription -match '\?{2,}') { throw "Mojibake detected in FileDescription: $($vi.FileDescription)" }
+
+          $len = (Get-Item $exe).Length
+          $sha = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Output "EXE_BYTES=$len"
+          Write-Output "EXE_SHA256=$sha"
+          "$sha  SrunFusion_1.0.0_windows_arm64.exe" | Out-File -FilePath "windows-client\srunfusion\dist\SrunFusion_1.0.0_windows_arm64.exe.sha256" -Encoding ascii -NoNewline
+
+      - name: Upload verified Windows ARM64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SrunFusion-windows-arm64-exe
+          path: |
+            windows-client/srunfusion/dist/SrunFusion_1.0.0_windows_arm64.exe
+            windows-client/srunfusion/dist/SrunFusion_1.0.0_windows_arm64.exe.sha256
+          if-no-files-found: error

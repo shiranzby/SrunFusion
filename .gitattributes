@@ -1,0 +1,5 @@
+# Preserve the source bytes used in release receipts. Linux shell scripts use LF.
+* -text
+*.sh text eol=lf
+*.init text eol=lf
+*.ico binary

@@ -1,0 +1,39 @@
+{
+  "version": "1.0",
+  "physical_interface": "eth0",
+  "connection_policy": {
+    "mode": "single",
+    "wired_profile": "primary",
+    "wireless_profile": ""
+  },
+  "profiles": [],
+  "time": {
+    "sources": ["ntp://10.1.1.1", "http://10.1.88.4/", "ntp://10.1.88.4"],
+    "bootstrap_protocol": "srun3",
+    "refresh_seconds": 1800
+  },
+  "routing": {
+    "enabled": true,
+    "policy": "balanced",
+    "lan_interface": "br-lan",
+    "lan_network": "192.168.6.0/24"
+  },
+  "dns": {
+    "enabled": true,
+    "servers": ["10.1.1.1", "8.8.8.8"],
+    "campus_enabled": true,
+    "campus_server": "10.1.1.1",
+    "campus_domains": ["nchu.edu.cn"]
+  },
+  "ipv6": {
+    "mode": "auto",
+    "upstream_profile": "",
+    "lan_interface": "br-lan",
+    "lan_uci_section": "lan",
+    "ula_prefix": "fd71:7171:1::/64",
+    "pd_hint": "auto",
+    "pd_timeout": 12,
+    "configure_lan": true,
+    "devices": []
+  }
+}

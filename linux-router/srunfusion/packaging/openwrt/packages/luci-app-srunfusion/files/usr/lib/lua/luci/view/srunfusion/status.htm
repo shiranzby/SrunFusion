@@ -1,0 +1,1945 @@
+<%+header%>
+<%
+local dispatcher = require "luci.dispatcher"
+local has_xml, xml = pcall(require, "luci.xml")
+local escape = has_xml and xml.pcdata or require("luci.util").pcdata
+local function text(value)
+    return escape(value and value ~= "" and tostring(value) or "—")
+end
+local function monitor_text(value, fallback)
+    if value == nil or value == "" then return text(fallback or "—") end
+    return text(value)
+end
+local function monitor_list(values)
+    if type(values) ~= "table" then return "—" end
+    local result = {}
+    for _, value in ipairs(values) do
+        if value ~= nil and tostring(value) ~= "" then result[#result + 1] = tostring(value) end
+    end
+    return #result > 0 and table.concat(result, "、") or "—"
+end
+local function url(suffix)
+    return escape(suffix and dispatcher.build_url("admin", "services", "srunfusion", suffix)
+        or dispatcher.build_url("admin", "services", "srunfusion"))
+end
+local function page_url(name)
+    return escape(dispatcher.build_url("admin", "services", "srunfusion")) .. "?page=" .. escape(name)
+end
+local token = escape(dispatcher.context.authtoken or "")
+local wifi_labels = {
+    not_installed = "服务未安装", stopped = "服务已停止", waiting = "正在启动", disconnected = "未关联",
+    degraded = "正在恢复连接", associated = "等待 DHCP", leased = "待 Portal 认证", online = "已通过 Portal 认证"
+}
+local pppoe_labels = {
+    not_installed = "服务未安装", stopped = "服务已停止", waiting = "正在启动", getting_network_time = "正在获取网络时间",
+    starting = "正在拨号", online = "已连接", degraded = "部分连接异常",
+    legacy = "由旧版有线服务管理"
+}
+local details = {
+    starting = "正在启动", stopped = "—", associating = "正在关联接入点", waiting_to_reconnect = "等待重连",
+    scanning_same_ssid = "正在扫描同名接入点", stabilizing_association = "正在确认关联稳定性",
+    association_observation_pending = "正在确认无线关联状态",
+    awaiting_dhcp = "等待 DHCP 租约", dhcp_timeout = "DHCP 超时，准备换一个接入点",
+    awaiting_fresh_dhcp = "已切换接入点，等待新的 DHCP 租约",
+    dhcp_observation_unavailable = "暂时无法确认 DHCP 租约",
+    authenticated = "已认证", portal_pending = "等待 Portal 确认",
+    link_changed = "链路变化，正在重新检查", radio_shared_with_other_interface = "请为校园 STA 使用独立无线电",
+    station_requires_one_enabled_ssid = "请仅启用一个校园 SSID 连接配置",
+    openwrt_network_unavailable = "读取 OpenWrt 网络状态失败", openwrt_network_not_dhcp = "请将逻辑接口设为 DHCP 客户端",
+    openwrt_station_mismatch = "专用 STA 的 SSID 或网络与设置不符", openwrt_station_unavailable = "尚未找到启用的校园 STA",
+    station_has_fixed_bssid = "无线配置固定了 BSSID", logout_unconfirmed = "Portal 未确认注销",
+    link_changed_before_logout = "链路变化后无法注销原会话", bssid_restore_failed = "恢复原来的 BSSID 设置失败",
+    bssid_pin_failed = "选择接入点失败", bssid_release_failed = "恢复自动漫游失败",
+    credentials_rejected = "认证账号或密码错误", account_in_use = "账号已在其他连接使用",
+    transport_unavailable = "暂时无法通过无线访问 Portal"
+}
+local resource_labels = {
+    disabled = "未配置探测", waiting = "等待探测", reachable = "可访问",
+    unreachable = "不可访问", not_tested = "未单独探测", disconnected = "未连接"
+}
+local function channel_display(value)
+    local freq = tonumber(value)
+    if not freq then return nil end
+    local channel
+    if freq == 2484 then channel = 14
+    elseif freq >= 2412 and freq <= 2472 then channel = (freq - 2407) / 5
+    elseif freq >= 4910 and freq <= 4980 then channel = (freq - 4000) / 5
+    elseif freq >= 5000 and freq < 5925 then channel = (freq - 5000) / 5
+    elseif freq == 5935 then channel = 2
+    elseif freq >= 5955 and freq <= 7115 then channel = (freq - 5950) / 5 end
+    if channel and channel % 1 == 0 then return string.format("%d（%d MHz）", channel, freq) end
+    return string.format("%d MHz", freq)
+end
+local account = account or {}
+local wifi_account = wifi_account or account
+local wired_account = wired_account or account
+local account_mode = account.mode == "wifi" and "wifi" or "pppoe"
+local connection_policy = connection_policy or {mode = "single", aggregate = false, wired_profile = "", wireless_profile = ""}
+local routing_settings = routing_settings or {policy = "balanced", wireless_weight = 1}
+local resource_url = resource_url ~= nil and resource_url or "http://web.nchu.edu.cn/"
+local wifi_channel_caps = type(wifi_channel_caps) == "table" and wifi_channel_caps or {radios = {}, by_phy = {}, by_interface = {}}
+local wired_details = type(wired_details) == "table" and wired_details or {}
+local function wired_choice_label(name)
+    if name == "auto" then return "自动感应" end
+    local info = wired_details[name]
+    if not info then return name end
+    local tags = {}
+    if info.is_usb then tags[#tags + 1] = "USB" end
+    if info.speed then tags[#tags + 1] = tostring(info.speed) .. " Mb/s" end
+    tags[#tags + 1] = info.carrier and "已接通" or "未接网线"
+    return name .. "（" .. table.concat(tags, " · ") .. "）"
+end
+local ipv6_settings = ipv6_settings or {
+    mode = "auto", configure_lan = true, lan_interface = "br-lan",
+    lan_uci_section = "lan", ula_prefix = "fd71:7171:1::/64",
+    pd_hint = "auto", pd_timeout = 12
+}
+local current_page = page or "network"
+if current_page ~= "network" and current_page ~= "monitor" and current_page ~= "logs" then
+    current_page = "network"
+end
+local show_network = current_page == "network"
+local show_monitor = current_page == "monitor"
+local show_logs = current_page == "logs"
+local monitor = monitor or {}
+local monitor_services = type(monitor.services) == "table" and monitor.services or {}
+local monitor_wired_service = type(monitor_services.wired) == "table" and monitor_services.wired or {}
+local monitor_wireless_service = type(monitor_services.wireless) == "table" and monitor_services.wireless or {}
+local base_pppoe = type(pppoe) == "table" and pppoe or {}
+local base_wireless = type(wireless) == "table" and wireless or {}
+local monitor_pppoe = type(monitor.pppoe) == "table" and monitor.pppoe or {}
+local monitor_wireless = type(monitor.wireless) == "table" and monitor.wireless or {}
+if next(monitor_pppoe) == nil then monitor_pppoe = base_pppoe end
+if next(monitor_wireless) == nil then monitor_wireless = base_wireless end
+local function monitor_uptime(value)
+    local seconds = tonumber(value)
+    if not seconds or seconds < 0 then return "—" end
+    seconds = math.floor(seconds)
+    local days = math.floor(seconds / 86400)
+    local time = string.format("%02d:%02d:%02d", math.floor(seconds / 3600) % 24,
+        math.floor(seconds / 60) % 60, seconds % 60)
+    return days > 0 and (tostring(days) .. " 天 " .. time) or time
+end
+local function monitor_bytes(value)
+    local count = tonumber(value)
+    if not count or count < 0 then return "—" end
+    local units = {"B", "KiB", "MiB", "GiB", "TiB"}
+    local step = 1
+    while count >= 1024 and step < #units do
+        count = count / 1024
+        step = step + 1
+    end
+    return string.format(step == 1 and "%.0f %s" or "%.1f %s", count, units[step])
+end
+local function monitor_traffic(stats)
+    if type(stats) ~= "table" then return "0 B / 0 B" end
+    return (stats.rx == nil and "0 B" or monitor_bytes(stats.rx)) .. " / "
+        .. (stats.tx == nil and "0 B" or monitor_bytes(stats.tx))
+end
+local monitor_clock = type(monitor_pppoe.time) == "table" and monitor_pppoe.time or {}
+local monitor_routing = type(monitor_pppoe.routing) == "table" and monitor_pppoe.routing or {}
+local monitor_dns = type(monitor_pppoe.dns) == "table" and monitor_pppoe.dns or {}
+local monitor_ipv6 = type(monitor_pppoe.ipv6) == "table" and monitor_pppoe.ipv6 or {}
+local monitor_wireless_ipv6_share = type(monitor_wireless.ipv6_share) == "table"
+    and monitor_wireless.ipv6_share or {}
+local monitor_ipv6_plan = type(monitor_ipv6.plan) == "table" and monitor_ipv6.plan or {}
+local monitor_sessions = type(monitor_pppoe.sessions) == "table" and monitor_pppoe.sessions or {}
+local monitor_pppoe_summary = type(monitor_pppoe.summary) == "table" and monitor_pppoe.summary or {}
+local function session_value_list(field)
+    local result = {}
+    for index, session in ipairs(monitor_sessions) do
+        local value = session[field]
+        if value ~= nil and tostring(value) ~= "" then
+            local prefix = #monitor_sessions > 1 and ("线路 " .. index .. "：") or ""
+            result[#result + 1] = prefix .. tostring(value)
+        end
+    end
+    return #result > 0 and table.concat(result, "；") or nil
+end
+local function session_traffic_total()
+    local rx, tx, found = 0, 0, false
+    for _, session in ipairs(monitor_sessions) do
+        if type(session.traffic) == "table" then
+            local current_rx, current_tx = tonumber(session.traffic.rx), tonumber(session.traffic.tx)
+            if current_rx and current_rx >= 0 then rx = rx + current_rx; found = true end
+            if current_tx and current_tx >= 0 then tx = tx + current_tx; found = true end
+        end
+    end
+    return found and {rx = rx, tx = tx} or nil
+end
+local monitor_pppoe_interfaces = {}
+for _, session in ipairs(monitor_sessions) do
+    if session.interface and session.interface ~= "" then
+        monitor_pppoe_interfaces[#monitor_pppoe_interfaces + 1] = tostring(session.interface)
+    end
+end
+local monitor_pppoe_interface_csv = table.concat(monitor_pppoe_interfaces, ",")
+local time_source_defaults = {"ntp://10.1.1.1", "http://10.1.88.4/", "ntp://10.1.88.4"}
+local function is_default_time_sources(values)
+    if type(values) ~= "table" then return true end
+    if #values == #time_source_defaults then
+        for index, value in ipairs(time_source_defaults) do
+            if tostring(values[index]) ~= value then return false end
+        end
+        return true
+    end
+    return #values == 2 and tostring(values[1]) == time_source_defaults[1]
+        and tostring(values[2]) == time_source_defaults[2]
+end
+local displayed_time_sources = is_default_time_sources(time_sources) and {} or time_sources
+local routing_labels = {balanced = "权重分配", equal = "线路均分", round_robin = "轮询", primary = "主线优先"}
+local ipv6_status_labels = {
+    applied = "已生效", off = "关闭", partial = "未完成",
+    pending_upstream_ipv6 = "等待上游 IPv6", pending_pd = "等待前缀委派",
+    ready = "已就绪", address_only = "已有地址，未确认默认路由", unavailable = "未获得 IPv6"
+}
+local ipv6_share_labels = {
+    applied = "已启用", partial = "部分生效", owned_by_wired = "由有线服务管理",
+    waiting_wireless = "等待无线在线", waiting_ipv6 = "等待无线 IPv6",
+    waiting_interface = "等待无线接口", pending = "等待应用"
+}
+local session_labels = {
+    authenticated = "在线", stopped = "已停止", online = "在线", disabled = "停用",
+    waiting = "正在启动", connecting = "正在连接", reconnecting = "正在重连"
+}
+local function monitored_service(service)
+    if service.installed == false then return "未安装" end
+    if service.running == true then return "运行中" end
+    if service.running == false then return "未运行" end
+    return "—"
+end
+local logs_meta = type(logs_meta) == "table" and logs_meta or {}
+local physical_selection = physical_selection or "auto"
+local wireless_discovery = wireless_discovery or {state = "no_sta", reason = "尚未找到启用的校园 STA", candidates = {}}
+local wireless_networks = wireless_networks or {}
+local function profile_label(profile)
+    local label = profile.username
+    if profile.label and profile.label ~= "" then label = label .. " · " .. profile.label end
+    if profile.alias and profile.alias ~= "" then label = label .. "（" .. profile.alias .. "）" end
+    if profile.physical_interface and profile.physical_interface ~= "" then
+        label = label .. " · " .. profile.physical_interface
+    end
+    if not profile.enabled then label = label .. " · 停用" end
+    return label
+end
+local function wireless_choice_label(item)
+    local label = item.name or ""
+    if item.ssid and item.ssid ~= "" then label = label .. " · " .. item.ssid end
+    if item.band and item.band ~= "" then label = label .. " · " .. item.band end
+    if item.channel and item.channel ~= "" then label = label .. " · 信道 " .. item.channel end
+    if item.is_sta == false then
+        if item.radio_role == "idle_radio" then
+            label = label .. " · 空闲射频"
+        elseif item.radio_role == "ap" then
+            label = label .. " · 当前承载 AP"
+        else
+            label = label .. " · 本机射频"
+        end
+    else
+        label = label .. " · 专用 STA"
+    end
+    if item.can_scan_ssid then
+        label = label .. (item.ssid_signal_dbm and (" · 已扫到校园网 " .. tostring(item.ssid_signal_dbm) .. " dBm") or " · 已扫到校园网")
+    elseif item.scanned then
+        label = label .. " · 未扫到校园网"
+    end
+    if item.network and item.network ~= "" then label = label .. " · " .. item.network end
+    if item.is_sta ~= false then
+        if item.runtime and item.configured then
+            label = label .. " · 运行中 · 已配置"
+        elseif item.runtime then
+            label = label .. " · 运行中"
+        elseif item.configured then
+            label = label .. " · 已配置，尚未运行"
+        end
+    end
+    if item.recommended then label = label .. " · 默认推荐" end
+    return label
+end
+%>
+<style>
+#maincontent .container:has(> .srunfusion-root) > :is(.tabs, .cbi-tabmenu) {
+  display: none;
+}
+.srunfusion-root,
+.srunfusion-root * {
+  box-sizing: border-box;
+}
+.srunfusion-root {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+.srunfusion-root .cbi-value,
+.srunfusion-root .cbi-value-title,
+.srunfusion-root .cbi-value-field {
+  display: block;
+  position: static;
+  float: none !important;
+  width: auto !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0;
+  text-align: left;
+}
+.srunfusion-root .cbi-value-title {
+  margin-bottom: .25rem !important;
+  font-weight: 500;
+}
+.srunfusion-root .cbi-value-field :is(.cbi-input-text, .cbi-input-select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.45rem;
+  margin: 0;
+}
+.srunfusion-root .cbi-value-field textarea.cbi-input-text {
+  min-height: 5.5rem !important;
+  resize: vertical;
+}
+.srunfusion-root .cbi-value-field > label {
+  display: flex;
+  align-items: baseline;
+  gap: .4rem;
+  min-height: 2.35rem;
+  padding-block: .45rem;
+}
+.srunfusion-root .cbi-value-field input[type="checkbox"] {
+  flex: none;
+  align-self: center;
+  margin: 0;
+}
+.srunfusion-root .cbi-value-description {
+  display: block;
+  margin-top: .32rem;
+  padding: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.srunfusion-section {
+  margin-bottom: .85rem;
+}
+.srunfusion-summary {
+  margin: .65rem 1rem;
+}
+.srunfusion-settings {
+  padding: .65rem .85rem;
+  overflow-wrap: anywhere;
+}
+.srunfusion-settings summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.srunfusion-settings[open] summary {
+  margin-bottom: .7rem;
+}
+.srunfusion-status-table .td:last-child,
+.srunfusion-status-table .td,
+.srunfusion-status-table td,
+.srunfusion-status-table th {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+}
+.srunfusion-key-values .tr {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 32%) minmax(0, 1fr);
+}
+.srunfusion-key-values .tr > .td {
+  width: auto;
+  min-width: 0;
+  padding: .6rem .9rem;
+  text-align: left;
+}
+.srunfusion-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem;
+  padding: .5rem 0;
+}
+.srunfusion-actions .cbi-button {
+  margin: 0;
+}
+.srunfusion-action-carrier {
+  display: inline;
+  margin: 0;
+  padding: 0;
+}
+.srunfusion-panel-actions {
+  padding: .55rem .8rem .75rem;
+  border-top: 1px solid rgba(0, 0, 0, .06);
+}
+.srunfusion-page-nav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: .65rem 0 .85rem;
+  padding-inline: .35rem;
+  background-color: var(--white, #fff);
+  border-radius: .375rem;
+}
+.srunfusion-page-nav a {
+  display: grid;
+  align-content: center;
+  min-height: 2.75rem;
+  padding: .3rem .2rem;
+  text-align: center;
+  text-decoration: none;
+  text-shadow: none !important;
+  border-bottom: .16rem solid transparent;
+}
+.srunfusion-page-nav a[aria-current="page"] {
+  font-weight: 600;
+  border-color: var(--primary, currentColor);
+}
+.srunfusion-mobile-mode-bar {
+  display: grid;
+  gap: .5rem;
+  margin-bottom: .8rem;
+  padding: .7rem .85rem;
+  background: var(--white, #fff);
+  border: 1px solid rgba(0, 0, 0, .1);
+  border-radius: .5rem;
+}
+.srunfusion-mobile-pills {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .45rem;
+}
+.srunfusion-mobile-pill {
+  min-height: 2.35rem;
+  padding: .4rem .6rem;
+  border: 1px solid rgba(0, 0, 0, .16);
+  border-radius: .4rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.srunfusion-mobile-pill.is-active {
+  border-color: var(--primary, #2563eb);
+  background: rgba(37, 99, 235, .1);
+  color: #1d4ed8;
+  font-weight: 600;
+}
+.srunfusion-auth-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .9rem;
+  margin-bottom: .85rem;
+}
+.srunfusion-auth-card {
+  display: flex;
+  flex-direction: column;
+  gap: .65rem;
+  min-width: 0;
+  padding: .95rem 1rem;
+  background: var(--white, #fff);
+  border: 1px solid rgba(0, 0, 0, .1);
+  border-radius: .55rem;
+}
+.srunfusion-auth-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .45rem .65rem;
+  padding-bottom: .55rem;
+  border-bottom: 1px solid rgba(0, 0, 0, .08);
+}
+.srunfusion-auth-header h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.srunfusion-mode-pill {
+  padding: .14rem .5rem;
+  border-radius: 999px;
+  font-size: .76rem;
+  font-weight: 500;
+  color: #1d4ed8;
+  background: rgba(37, 99, 235, .1);
+}
+.srunfusion-mode-pill.is-online {
+  color: #15803d;
+  background: rgba(22, 163, 74, .14);
+}
+.srunfusion-card-fields,
+.srunfusion-drawer-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .65rem .85rem;
+}
+.srunfusion-inline-2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .65rem .8rem;
+}
+.srunfusion-basic-status {
+  margin: .1rem 0;
+  color: #555;
+  font-size: .85rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.srunfusion-col-drawer,
+.srunfusion-shared-drawer {
+  border: 1px solid rgba(0, 0, 0, .1);
+  border-radius: .45rem;
+  background: rgba(0, 0, 0, .018);
+}
+.srunfusion-shared-drawer {
+  padding: .75rem 1rem;
+  margin-bottom: .9rem;
+}
+.srunfusion-drawer > summary,
+.srunfusion-col-drawer > summary,
+.srunfusion-shared-drawer > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  list-style: none;
+  cursor: pointer;
+  font-weight: 600;
+}
+.srunfusion-drawer > summary::after,
+.srunfusion-col-drawer > summary::after,
+.srunfusion-shared-drawer > summary::after {
+  content: "展开 / 收起";
+  font-size: .8rem;
+  font-weight: 400;
+  color: #666;
+}
+.srunfusion-shared-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .85rem;
+  margin-top: .5rem;
+}
+.srunfusion-drawer-card {
+  display: flex;
+  flex-direction: column;
+  gap: .6rem;
+  min-width: 0;
+  padding: .8rem .9rem;
+  background: var(--white, #fff);
+  border: 1px solid rgba(0, 0, 0, .09);
+  border-radius: .45rem;
+}
+.srunfusion-drawer-card h4 {
+  margin: 0;
+  padding-bottom: .4rem;
+  border-bottom: 1px solid rgba(0, 0, 0, .08);
+  font-size: .95rem;
+  font-weight: 600;
+}
+.srunfusion-subpanel-box {
+  padding: .55rem .65rem;
+  border-radius: .38rem;
+  background: rgba(0, 0, 0, .025);
+  border: 1px solid rgba(0, 0, 0, .06);
+}
+.srunfusion-subpanel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  margin-bottom: .38rem;
+}
+.srunfusion-subpanel-title {
+  margin: 0 0 .35rem;
+  font-size: .84rem;
+  font-weight: 600;
+}
+.srunfusion-subpanel-head .srunfusion-subpanel-title {
+  margin-bottom: 0;
+}
+.srunfusion-scan-list,
+.srunfusion-channel-caps,
+.srunfusion-wired-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .34rem;
+  font-size: .82rem;
+}
+.srunfusion-scan-table-wrap {
+  overflow-x: auto;
+}
+.srunfusion-scan-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .82rem;
+}
+.srunfusion-scan-table th,
+.srunfusion-scan-table td {
+  padding: .34rem .42rem;
+  border-bottom: 1px solid rgba(0, 0, 0, .06);
+  text-align: left;
+  vertical-align: middle;
+}
+.srunfusion-scan-table th {
+  font-weight: 600;
+  color: #555;
+  white-space: nowrap;
+}
+.srunfusion-scan-table tr:last-child td {
+  border-bottom: none;
+}
+.srunfusion-scan-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .28rem;
+  align-items: center;
+}
+.srunfusion-scan-item,
+.srunfusion-wired-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem .5rem;
+  line-height: 1.45;
+}
+.srunfusion-band-tag,
+.srunfusion-sig-tag {
+  display: inline-block;
+  padding: .08rem .38rem;
+  border-radius: .25rem;
+  font-size: .74rem;
+  font-weight: 500;
+}
+.srunfusion-band-tag {
+  background: rgba(15, 23, 42, .08);
+}
+.srunfusion-sig-strong {
+  background: rgba(22, 163, 74, .14);
+  color: #15803d;
+}
+.srunfusion-sig-medium {
+  background: rgba(217, 119, 6, .14);
+  color: #b45309;
+}
+.srunfusion-sig-weak {
+  background: rgba(220, 38, 38, .12);
+  color: #b91c1c;
+}
+.srunfusion-ch-chip {
+  padding: .1rem .44rem;
+  border: 1px solid rgba(37, 99, 235, .35);
+  border-radius: .25rem;
+  background: rgba(37, 99, 235, .06);
+  color: inherit;
+  font: inherit;
+  font-size: .76rem;
+  cursor: pointer;
+}
+.srunfusion-ch-chip:hover {
+  background: rgba(37, 99, 235, .14);
+}
+.srunfusion-muted {
+  color: #666;
+  font-size: .82rem;
+}
+.srunfusion-account-warning {
+  margin: .35rem 0;
+}
+.srunfusion-refresh-control {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  white-space: nowrap;
+}
+.srunfusion-refresh-control select {
+  width: auto;
+  min-width: 4.7rem;
+  padding-block: .2rem;
+}
+.srunfusion-log-view {
+  display: block;
+  flex: 1 1 auto;
+  margin: .75rem 1rem;
+  padding: .75rem;
+  min-height: 18rem;
+  max-height: none;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: rgba(0, 0, 0, .03);
+  font-family: monospace;
+}
+.srunfusion-log-page {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 10rem);
+}
+.srunfusion-log-page > .srunfusion-page-nav {
+  flex: 0 0 auto;
+}
+.srunfusion-log-page > .srunfusion-section {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 26rem;
+}
+.srunfusion-log-page .srunfusion-log-empty {
+  flex: 1 1 auto;
+  min-height: 18rem;
+}
+.srunfusion-log-source {
+  margin: .35rem 1rem 0;
+  font-size: .875rem;
+}
+.srunfusion-log-empty {
+  margin: .85rem 1rem 1rem;
+  padding: .85rem;
+  border: 1px solid var(--light, #e1e5eb);
+  border-radius: .375rem;
+}
+.srunfusion-log-title {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.srunfusion-log-refresh {
+  margin: 0 !important;
+  flex: 0 0 auto;
+  font-size: .85rem;
+  font-weight: 500;
+  line-height: 1.3;
+  text-decoration: none;
+}
+.srunfusion-monitor-toolbar {
+  display: flex;
+  align-items: center;
+  gap: .45rem .85rem;
+  flex-wrap: wrap;
+  margin: .75rem 1rem 0;
+  font-size: .875rem;
+}
+.srunfusion-monitor-toolbar > a {
+  margin-inline-start: auto;
+}
+.srunfusion-monitor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .8rem;
+  padding: .75rem 1rem 1rem;
+}
+.srunfusion-monitor-panel {
+  min-width: 0;
+  border: 1px solid rgba(0, 0, 0, .08);
+}
+.srunfusion-monitor-panel h4 {
+  margin: 0;
+  padding: .65rem .8rem;
+  border-bottom: 1px solid rgba(0, 0, 0, .08);
+  font-size: 1rem;
+}
+.srunfusion-monitor-panel .srunfusion-key-values {
+  margin: 0;
+}
+.srunfusion-monitor-panel .srunfusion-key-values .tr > .td {
+  padding: .48rem .7rem;
+}
+.srunfusion-monitor-wide {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-x: auto;
+}
+.srunfusion-monitor-sessions,
+.srunfusion-monitor-sessions tbody,
+.srunfusion-monitor-sessions tr {
+  display: block;
+  width: 100%;
+}
+.srunfusion-monitor-sessions {
+  margin: 0;
+  table-layout: auto;
+}
+.srunfusion-monitor-sessions thead {
+  display: none;
+}
+.srunfusion-monitor-sessions tbody th {
+  display: block;
+  text-align: left;
+  padding: .55rem .75rem;
+  background: var(--lighter, #f4f5f7);
+}
+.srunfusion-monitor-sessions td {
+  display: grid;
+  grid-template-columns: minmax(6rem, 35%) minmax(0, 1fr);
+  gap: .4rem;
+  text-align: left;
+  padding: .45rem .75rem;
+  overflow-wrap: anywhere;
+}
+.srunfusion-monitor-sessions td::before {
+  content: attr(data-label);
+}
+.srunfusion-monitor-empty {
+  margin: .7rem 1rem 1rem;
+  color: #666;
+}
+@media screen and (max-width: 899px) {
+  .srunfusion-auth-split[data-mobile-mode="wifi"] [data-auth-col="pppoe"],
+  .srunfusion-auth-split[data-mobile-mode="pppoe"] [data-auth-col="wifi"],
+  .srunfusion-monitor-grid[data-mobile-monitor="wifi"] [data-monitor-panel="pppoe"],
+  .srunfusion-monitor-grid[data-mobile-monitor="pppoe"] [data-monitor-panel="wifi"] {
+    display: none;
+  }
+}
+@media screen and (max-width: 600px) {
+  .srunfusion-monitor-grid {
+    padding-inline: .85rem;
+  }
+  .srunfusion-actions .cbi-button {
+    flex: 1 1 5.5rem;
+    min-width: 0;
+    min-height: 2.5rem;
+    padding-inline: .3rem;
+    white-space: normal;
+  }
+  .srunfusion-key-values .tr > .td {
+    padding-inline: .75rem;
+  }
+}
+@media screen and (min-width: 768px) {
+  .srunfusion-root {
+    container-type: inline-size;
+  }
+}
+@media screen and (min-width: 900px) {
+  .srunfusion-mobile-mode-bar {
+    display: none;
+  }
+  .srunfusion-auth-split {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .srunfusion-inline-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .srunfusion-shared-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (min-width: 42rem) {
+  .srunfusion-monitor-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (min-width: 48rem) {
+  .srunfusion-mobile-mode-bar {
+    display: none;
+  }
+  .srunfusion-auth-split {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .srunfusion-inline-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .srunfusion-shared-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (min-width: 54rem) {
+  .srunfusion-monitor-sessions {
+    display: table;
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .srunfusion-monitor-sessions thead { display: table-header-group; }
+  .srunfusion-monitor-sessions tbody { display: table-row-group; }
+  .srunfusion-monitor-sessions tr { display: table-row; }
+  .srunfusion-monitor-sessions th,
+  .srunfusion-monitor-sessions thead th,
+  .srunfusion-monitor-sessions tbody th,
+  .srunfusion-monitor-sessions td {
+    display: table-cell;
+    width: auto !important;
+    text-align: left !important;
+    padding: .55rem .75rem !important;
+    vertical-align: middle;
+  }
+  .srunfusion-monitor-sessions tbody th {
+    background: transparent;
+    font-weight: 500;
+  }
+  .srunfusion-monitor-sessions td::before { display: none; }
+}
+</style>
+<div class="srunfusion-root <%=show_logs and 'srunfusion-log-page' or ''%>">
+<h2><%:SrunFusion 校园网%></h2>
+<nav class="srunfusion-page-nav" aria-label="<%:Srun 页面%>">
+  <a href="<%=url()%>" <%=show_network and 'aria-current="page"' or ''%>><%:校园网络%></a>
+  <a href="<%=page_url('monitor')%>" <%=show_monitor and 'aria-current="page"' or ''%>><%:连接监控%></a>
+  <a href="<%=page_url('logs')%>" <%=show_logs and 'aria-current="page"' or ''%>><%:连接日志%></a>
+</nav>
+<% if message then %>
+  <p class="alert-message <%=failed and 'warning' or 'success'%>" role="<%=failed and 'alert' or 'status'%>"><%=text(message)%></p>
+<% end %>
+<% if show_logs then %>
+<div class="cbi-section srunfusion-section">
+  <h3 class="srunfusion-log-title"><span><%:连接日志%></span><a class="cbi-button srunfusion-log-refresh" href="<%=page_url('logs')%>"><%:刷新日志%></a></h3>
+  <p class="srunfusion-summary"><%:显示最近 500 条与 Srun 服务及网络认证相关的日志。%><% if logs_meta.count then %>
+    <%:本次读取%> <%=text(logs_meta.count)%> <%:条。%><% end %></p>
+  <%
+    local log_sources = {}
+    if logs_meta.runtime then log_sources[#log_sources + 1] = "运行态诊断" end
+    if logs_meta.wifi then log_sources[#log_sources + 1] = "无线认证状态" end
+    if logs_meta.pppoe then log_sources[#log_sources + 1] = "有线认证日志" end
+    if logs_meta.system then log_sources[#log_sources + 1] = "系统与链路日志" end
+  %>
+  <% if #log_sources > 0 then %>
+  <p class="srunfusion-log-source"><%:已读取来源%>：<%=text(table.concat(log_sources, "、"))%><%:。%>
+  <% if logs_meta.undated then %><%:无独立时间戳的记录按更新时间排序。%><% end %></p>
+  <% end %>
+  <% if logs_meta.errors then %><p class="srunfusion-log-source" role="status"><%:部分日志来源暂时无法读取。%></p><% end %>
+  <% if logs and logs ~= "" then %>
+    <pre class="srunfusion-log-view" tabindex="0" aria-label="<%:Srun 日志内容%>"><%=text(logs)%></pre>
+  <% else %>
+    <p class="srunfusion-log-empty"><%=logs_meta.errors and "未读取到日志，请稍后刷新" or "当前没有匹配的 Srun 日志"%></p>
+  <% end %>
+</div>
+<% elseif show_monitor then %>
+<%
+  local wifi_connected = monitor_wireless.state == "online" or monitor_wireless.state == "leased"
+  local wired_connected = monitor_pppoe.state == "online" or monitor_pppoe.state == "degraded" or monitor_pppoe_summary.authenticated == true
+  local monitor_default_mode = wifi_connected and "wifi" or (wired_connected and "pppoe" or account_mode)
+  local all_sessions = {}
+  local wifi_st = tostring(monitor_wireless.state or "")
+  if wifi_st ~= "" and wifi_st ~= "stopped" and wifi_st ~= "not_installed" then
+      all_sessions[#all_sessions + 1] = {
+          kind = "wifi",
+          display_name = "校园无线",
+          state_label = wifi_labels[monitor_wireless.state] or monitor_wireless.state or "—",
+          interface = monitor_wireless.interface or "",
+          ipv4 = monitor_wireless.ipv4 or "",
+          ipv6 = (monitor_wireless.ipv6 and monitor_wireless.ipv6 ~= "" and monitor_wireless.ipv6) or monitor_list(monitor_wireless.ipv6_addresses),
+          peer = monitor_wireless.gateway or "",
+          uptime_seconds = monitor_wireless.lease_uptime_seconds,
+          traffic = monitor_wireless.traffic
+      }
+  end
+  for index, session in ipairs(monitor_sessions) do
+      local st = tostring(session.state or "")
+      if session.up == true or (st ~= "" and st ~= "stopped" and st ~= "disabled") then
+          all_sessions[#all_sessions + 1] = {
+              kind = "wired",
+              display_name = session.display_name or ("线路 " .. index),
+              state_label = session_labels[session.state] or (session.up and "在线" or "离线"),
+              interface = session.interface or "",
+              ipv4 = session.ipv4 or "",
+              ipv6 = (session.ipv6 and session.ipv6 ~= "" and session.ipv6) or monitor_list(session.ipv6_addresses),
+              peer = session.peer or "",
+              uptime_seconds = session.uptime_seconds,
+              traffic = session.traffic
+          }
+      end
+  end
+%>
+<div class="cbi-section srunfusion-section">
+  <h3><%:连接监控%></h3>
+  <div class="srunfusion-monitor-toolbar">
+    <span><%:当前服务状态%></span>
+    <span id="srunfusion-sample-message"><%:等待流量采样%></span>
+    <label class="srunfusion-refresh-control" for="srunfusion-refresh-interval"><%:刷新%>
+      <select id="srunfusion-refresh-interval" class="cbi-input-select"
+        data-default-interval="3" aria-label="<%:流量刷新间隔%>">
+        <option value="1"><%:1 秒%></option>
+        <option value="3" selected><%:3 秒%></option>
+        <option value="5"><%:5 秒%></option>
+        <option value="10"><%:10 秒%></option>
+      </select>
+    </label>
+    <% if writable and connection_policy.mode == "both" then %>
+    <form method="post" action="<%=url('action')%>" class="srunfusion-action-carrier">
+      <input type="hidden" name="token" value="<%=token%>">
+      <input type="hidden" name="mode" value="both">
+      <input type="hidden" name="page" value="monitor">
+      <button class="cbi-button cbi-button-apply" name="action" value="connect"><%:同时连接%></button>
+      <button class="cbi-button cbi-button-reset" name="action" value="stop"><%:同时断开%></button>
+    </form>
+    <% end %>
+    <a href="<%=page_url('monitor')%>"><%:刷新连接状态%></a>
+  </div>
+  <div class="srunfusion-mobile-mode-bar" id="srunfusion-monitor-mobile-bar" style="margin:.65rem 1rem 0;">
+    <div class="srunfusion-mobile-pills">
+      <button type="button" class="srunfusion-mobile-pill <%=monitor_default_mode == 'wifi' and 'is-active' or ''%>" data-monitor-pick="wifi"><%:无线认证%><%=wifi_connected and " · 已连" or ""%></button>
+      <button type="button" class="srunfusion-mobile-pill <%=monitor_default_mode == 'pppoe' and 'is-active' or ''%>" data-monitor-pick="pppoe"><%:有线认证%><%=wired_connected and " · 已连" or ""%></button>
+    </div>
+  </div>
+  <div class="srunfusion-monitor-grid" id="srunfusion-monitor" data-traffic-url="<%=url('traffic')%>" data-mobile-monitor="<%=monitor_default_mode%>">
+    <section class="srunfusion-monitor-panel" data-monitor-panel="wifi">
+      <h4><%:校园无线 DHCP + Portal%></h4>
+      <div class="table srunfusion-status-table srunfusion-key-values">
+        <div class="tr"><div class="td"><%:服务状态%></div><div class="td"><%=monitored_service(monitor_wireless_service)%> · <%=monitor_text(wifi_labels[monitor_wireless.state] or monitor_wireless.state)%></div></div>
+        <div class="tr"><div class="td"><%:当前阶段%></div><div class="td"><%=monitor_text(details[monitor_wireless.detail] or monitor_wireless.detail)%></div></div>
+        <div class="tr"><div class="td"><%:接口%></div><div class="td"><%=monitor_text(monitor_wireless.interface)%> / <%=monitor_text(monitor_wireless.network)%></div></div>
+        <div class="tr"><div class="td"><%:SSID / BSSID%></div><div class="td"><%=monitor_text(monitor_wireless.ssid)%> / <%=monitor_text(monitor_wireless.bssid)%></div></div>
+        <div class="tr"><div class="td"><%:信道 / 信号%></div><div class="td"><%=monitor_text(channel_display(monitor_wireless.frequency))%> / <%=monitor_text(monitor_wireless.signal_dbm and tostring(monitor_wireless.signal_dbm) .. " dBm")%></div></div>
+        <div class="tr"><div class="td"><%:IPv4 / 网关%></div><div class="td"><%=monitor_text(monitor_wireless.ipv4)%> / <%=monitor_text(monitor_wireless.gateway)%></div></div>
+        <div class="tr"><div class="td"><%:IPv6 / 网关%></div><div class="td"><%=monitor_text(monitor_wireless.ipv6)%> / <%=monitor_text(monitor_wireless.ipv6_gateway)%> · <%=monitor_text(ipv6_status_labels[monitor_wireless.ipv6_state] or monitor_wireless.ipv6_state)%></div></div>
+        <div class="tr"><div class="td"><%:IPv6 共享 / NAT66%></div><div class="td"><%=monitor_text(ipv6_share_labels[monitor_wireless_ipv6_share.state] or monitor_wireless_ipv6_share.state)%><% if monitor_wireless_ipv6_share.mode then %> · <%=monitor_text(monitor_wireless_ipv6_share.mode)%><% end %></div></div>
+        <div class="tr"><div class="td"><%:DHCP 租约时长%></div><div class="td"><%=monitor_uptime(monitor_wireless.lease_uptime_seconds)%></div></div>
+        <div class="tr"><div class="td"><%:Portal / 校园资源%></div><div class="td"><%=monitor_text(monitor_wireless.portal)%> / <%=monitor_text(resource_labels[monitor_wireless.resource] or monitor_wireless.resource)%></div></div>
+        <div class="tr"><div class="td">DNS</div><div class="td"><%=monitor_text(monitor_list(monitor_wireless.dns))%></div></div>
+        <div class="tr"><div class="td"><%:下行 / 上行%></div><div class="td" data-rate-for="<%=escape(monitor_wireless.interface or '')%>">—</div></div>
+        <div class="tr"><div class="td"><%:接收 / 发送流量%></div><div class="td" data-bytes-for="<%=escape(monitor_wireless.interface or '')%>"><%=monitor_traffic(monitor_wireless.traffic)%></div></div>
+      </div>
+      <% if writable and wireless_installed then %>
+      <form method="post" action="<%=url('action')%>" class="cbi-page-actions srunfusion-actions srunfusion-panel-actions">
+        <input type="hidden" name="token" value="<%=token%>">
+        <input type="hidden" name="mode" value="wifi">
+        <input type="hidden" name="page" value="monitor">
+        <button class="cbi-button cbi-button-apply" name="action" value="connect"><%:启动无线认证%></button>
+        <button class="cbi-button" name="action" value="restart"><%:重启无线认证%></button>
+        <button class="cbi-button cbi-button-reset" name="action" value="stop"><%:停止无线认证%></button>
+      </form>
+      <% end %>
+    </section>
+    <section class="srunfusion-monitor-panel" data-monitor-panel="pppoe">
+      <h4><%:校园有线 PPPoE%></h4>
+      <div class="table srunfusion-status-table srunfusion-key-values">
+        <div class="tr"><div class="td"><%:服务状态%></div><div class="td"><%=monitored_service(monitor_wired_service)%> · <%=monitor_text(pppoe_labels[monitor_pppoe.state] or monitor_pppoe.state)%></div></div>
+        <div class="tr"><div class="td"><%:物理接口%></div><div class="td"><%=monitor_text(monitor.detected_physical ~= "" and monitor.detected_physical or monitor.physical_interface)%></div></div>
+        <div class="tr"><div class="td"><%:网线载波%></div><div class="td"><%=monitor.carrier == 1 and "已接通" or (monitor.carrier == 0 and "未接通" or "—")%></div></div>
+        <div class="tr"><div class="td"><%:服务 PID%></div><div class="td"><%=monitor_text(monitor_pppoe.pid)%></div></div>
+        <div class="tr"><div class="td"><%:路由策略%></div><div class="td"><%=monitor_text(routing_labels[monitor_routing.policy] or monitor_routing.policy)%></div></div>
+<%
+local summary_ipv4 = type(monitor_pppoe_summary.ipv4) == "table" and #monitor_pppoe_summary.ipv4 > 0 and monitor_list(monitor_pppoe_summary.ipv4) or session_value_list("ipv4")
+local summary_peer = type(monitor_pppoe_summary.peers) == "table" and #monitor_pppoe_summary.peers > 0 and monitor_list(monitor_pppoe_summary.peers) or session_value_list("peer")
+local summary_ipv6 = type(monitor_pppoe_summary.ipv6) == "table" and #monitor_pppoe_summary.ipv6 > 0 and monitor_list(monitor_pppoe_summary.ipv6) or session_value_list("ipv6")
+%>
+        <div class="tr"><div class="td"><%:IPv4 / 对端%></div><div class="td"><%=monitor_text(summary_ipv4)%> / <%=monitor_text(summary_peer)%></div></div>
+        <div class="tr"><div class="td"><%:IPv6 地址%></div><div class="td"><%=monitor_text(summary_ipv6)%></div></div>
+        <div class="tr"><div class="td">DNS</div><div class="td"><%=monitor_text(monitor_list(monitor_dns.servers or monitor_dns.addresses))%></div></div>
+        <div class="tr"><div class="td"><%:IPv6 共享%></div><div class="td"><%=monitor_text(monitor_ipv6_plan.effective_mode or monitor_ipv6_plan.mode or monitor_ipv6.mode)%> / <%=monitor_text(ipv6_status_labels[monitor_ipv6.state] or monitor_ipv6.state)%></div></div>
+        <div class="tr"><div class="td"><%:网络取时%></div><div class="td"><%=monitor_clock.synchronized == true and "已校准" or (monitor_clock.synchronized == false and "尚未校准" or "—")%><% if monitor_clock.protocol then %> · <%=monitor_text(monitor_clock.protocol)%><% end %></div></div>
+        <div class="tr"><div class="td"><%:校园资源%></div><div class="td"><%=monitor_text(resource_labels[monitor_pppoe_summary.resource] or monitor_pppoe_summary.resource or "未单独探测")%></div></div>
+        <div class="tr"><div class="td"><%:总下行 / 上行%></div><div class="td" data-rate-interfaces="<%=escape(monitor_pppoe_interface_csv)%>">0 B/s / 0 B/s</div></div>
+        <div class="tr"><div class="td"><%:总接收 / 发送流量%></div><div class="td" data-bytes-interfaces="<%=escape(monitor_pppoe_interface_csv)%>"><%=monitor_traffic(session_traffic_total())%></div></div>
+        <div class="tr"><div class="td"><%:认证会话%></div><div class="td"><%=text(#monitor_sessions)%></div></div>
+      </div>
+      <% if writable and wired_service and wired_service ~= 'srun-pppoe' then %>
+      <form method="post" action="<%=url('action')%>" class="cbi-page-actions srunfusion-actions srunfusion-panel-actions">
+        <input type="hidden" name="token" value="<%=token%>">
+        <input type="hidden" name="mode" value="pppoe">
+        <input type="hidden" name="page" value="monitor">
+        <button class="cbi-button cbi-button-apply" name="action" value="connect"><%:连接有线%></button>
+        <button class="cbi-button" name="action" value="restart"><%:重连有线%></button>
+        <button class="cbi-button cbi-button-reset" name="action" value="stop"><%:断开有线%></button>
+      </form>
+      <% end %>
+    </section>
+    <section class="srunfusion-monitor-panel srunfusion-monitor-wide" data-monitor-panel="sessions">
+      <h4><%:认证会话%></h4>
+      <% if #all_sessions > 0 then %>
+      <table class="table srunfusion-status-table srunfusion-monitor-sessions">
+        <thead><tr><th><%:方式 / 线路%></th><th><%:状态 / 接口%></th><th>IPv4 / IPv6</th><th><%:对端 / 网关%></th><th><%:在线时长%></th><th><%:下行 / 上行%></th><th><%:接收 / 发送流量%></th></tr></thead>
+        <tbody>
+        <% for index, session in ipairs(all_sessions) do %>
+          <tr>
+            <th scope="row"><span class="srunfusion-band-tag"><%=session.kind == "wifi" and "无线" or "有线"%></span> <%=monitor_text(session.display_name, "线路 " .. index)%></th>
+            <td data-label="<%:状态 / 接口%>"><span><%=monitor_text(session.state_label)%> · <%=monitor_text(session.interface)%></span></td>
+            <td data-label="IPv4 / IPv6"><span><%=monitor_text(session.ipv4)%><br><%=monitor_text(session.ipv6)%></span></td>
+            <td data-label="<%:对端 / 网关%>"><span><%=monitor_text(session.peer)%></span></td>
+            <td data-label="<%:在线时长%>"><span><%=monitor_uptime(session.uptime_seconds)%></span></td>
+            <td data-label="<%:下行 / 上行%>"><span data-rate-for="<%=escape(session.interface or '')%>">—</span></td>
+            <td data-label="<%:接收 / 发送流量%>"><span data-bytes-for="<%=escape(session.interface or '')%>"><%=monitor_traffic(session.traffic)%></span></td>
+          </tr>
+        <% end %>
+        </tbody>
+      </table>
+      <% else %>
+      <p class="srunfusion-monitor-empty"><%:当前没有可显示的认证会话。%></p>
+      <% end %>
+    </section>
+  </div>
+</div>
+<script>
+(function () {
+  var monitor = document.getElementById('srunfusion-monitor');
+  var monitorPills = document.querySelectorAll('[data-monitor-pick]');
+  for (var mp = 0; mp < monitorPills.length; mp++) {
+    monitorPills[mp].addEventListener('click', function () {
+      var val = this.getAttribute('data-monitor-pick') === 'wifi' ? 'wifi' : 'pppoe';
+      if (monitor) monitor.setAttribute('data-mobile-monitor', val);
+      for (var k = 0; k < monitorPills.length; k++) {
+        monitorPills[k].classList.toggle('is-active', monitorPills[k].getAttribute('data-monitor-pick') === val);
+      }
+    });
+  }
+  var sampleMessage = document.getElementById('srunfusion-sample-message');
+  var rates = monitor.querySelectorAll('[data-rate-for]');
+  var counters = monitor.querySelectorAll('[data-bytes-for]');
+  var aggregateRates = monitor.querySelectorAll('[data-rate-interfaces]');
+  var aggregateCounters = monitor.querySelectorAll('[data-bytes-interfaces]');
+  var previous;
+  var refreshInterval = document.getElementById('srunfusion-refresh-interval');
+  var intervalSeconds = 3;
+  var pollTimer;
+  var polling = false;
+  function validInterval(value) {
+    return [1, 3, 5, 10].indexOf(value) >= 0;
+  }
+  function format(value) {
+    var unit = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+    var index = 0;
+    while (value >= 1024 && index < unit.length - 1) {
+      value /= 1024;
+      index++;
+    }
+    return value.toFixed(index ? 1 : 0) + ' ' + unit[index];
+  }
+  function pair(rx, tx, suffix) {
+    return format(rx) + suffix + ' / ' + format(tx) + suffix;
+  }
+  function interfaceNames(node) {
+    return (node.getAttribute('data-rate-interfaces') || node.getAttribute('data-bytes-interfaces') || '')
+      .split(',').map(function (value) { return value.trim(); }).filter(Boolean);
+  }
+  function aggregate(sample, names) {
+    var total = {rx: 0, tx: 0, valid: false};
+    names.forEach(function (name) {
+      var current = sample.interfaces && sample.interfaces[name];
+      if (current && Number.isFinite(current.rx) && Number.isFinite(current.tx)) {
+        total.rx += current.rx;
+        total.tx += current.tx;
+        total.valid = true;
+      }
+    });
+    return total;
+  }
+  function refresh(sample) {
+    if (!Number.isFinite(sample.uptime) || !sample.interfaces || typeof sample.interfaces !== 'object') {
+      throw new Error('Incomplete traffic snapshot');
+    }
+    var displayed = 0;
+    var elapsed = previous ? sample.uptime - previous.uptime : 0;
+    rates.forEach(function (node) {
+      var name = node.dataset.rateFor;
+      var current = Object.prototype.hasOwnProperty.call(sample.interfaces, name) && sample.interfaces[name];
+      var last = previous && Object.prototype.hasOwnProperty.call(previous.interfaces, name) && previous.interfaces[name];
+      var valid = current && last && current.ifindex === last.ifindex && elapsed > 0 &&
+        current.rx >= last.rx && current.tx >= last.tx;
+      node.textContent = valid ? pair((current.rx - last.rx) / elapsed, (current.tx - last.tx) / elapsed, '/s') : '0 B/s / 0 B/s';
+      if (valid) displayed++;
+    });
+    counters.forEach(function (node) {
+      var name = node.dataset.bytesFor;
+      var current = Object.prototype.hasOwnProperty.call(sample.interfaces, name) && sample.interfaces[name];
+      node.textContent = current ? pair(current.rx, current.tx, '') : '0 B / 0 B';
+    });
+    aggregateRates.forEach(function (node) {
+      var names = interfaceNames(node);
+      var current = aggregate(sample, names);
+      var last = previous && aggregate(previous, names);
+      var valid = current.valid && last && last.valid && elapsed > 0
+        && current.rx >= last.rx && current.tx >= last.tx;
+      node.textContent = valid
+        ? pair((current.rx - last.rx) / elapsed, (current.tx - last.tx) / elapsed, '/s')
+        : '0 B/s / 0 B/s';
+    });
+    aggregateCounters.forEach(function (node) {
+      var current = aggregate(sample, interfaceNames(node));
+      node.textContent = current.valid ? pair(current.rx, current.tx, '') : '0 B / 0 B';
+    });
+    sampleMessage.textContent = displayed ? '<%:每%> ' + intervalSeconds + ' <%:秒更新流量%>' :
+      Object.keys(sample.interfaces).length ? '<%:等待下一次流量采样%>' : '<%:暂无在线接口流量%>';
+    previous = sample;
+  }
+  async function poll() {
+    if (polling || document.hidden) return;
+    polling = true;
+    try {
+      var response = await fetch(monitor.dataset.trafficUrl, { cache: 'no-store' });
+      if (!response.ok) throw new Error('Traffic snapshot unavailable');
+      refresh(await response.json());
+    } catch (_) {
+      previous = null;
+      rates.forEach(function (node) { node.textContent = '0 B/s / 0 B/s'; });
+      aggregateRates.forEach(function (node) { node.textContent = '0 B/s / 0 B/s'; });
+      sampleMessage.textContent = '<%:暂时无法读取流量，累计值为最近一次采样%>';
+    } finally {
+      polling = false;
+      window.clearTimeout(pollTimer);
+      if (!document.hidden) {
+        pollTimer = window.setTimeout(poll, intervalSeconds * 1000);
+      }
+    }
+  }
+  var hasTargets = Array.from(rates).some(function (node) { return node.dataset.rateFor; });
+  if (refreshInterval) {
+    refreshInterval.addEventListener('change', function () {
+      var value = Number(refreshInterval.value);
+      intervalSeconds = validInterval(value) ? value : 3;
+      refreshInterval.value = String(intervalSeconds);
+      previous = null;
+      window.clearTimeout(pollTimer);
+      if (hasTargets) poll();
+    });
+  }
+  document.addEventListener('visibilitychange', function () {
+    window.clearTimeout(pollTimer);
+    if (!document.hidden && hasTargets) poll();
+  });
+  if (hasTargets) {
+    poll();
+  } else {
+    sampleMessage.textContent = '<%:暂无在线接口流量%>';
+  }
+}());
+</script>
+<% elseif show_network then %>
+<%
+  local available_wireless = wireless_choices or wireless_discovery.candidates or wireless_interfaces or {}
+  local wifi_iface_sel = (wifi_account.wifi_interface and wifi_account.wifi_interface ~= "") and wifi_account.wifi_interface or "auto"
+  local active_ssid = (wifi_account.wifi_ssid and wifi_account.wifi_ssid ~= "") and wifi_account.wifi_ssid or "NCHU_Wireless"
+  local scan_rows = campus_scan_summary or {}
+  local scan_count = #(campus_scan_aps or {})
+  local top_scan = scan_count > 0 and campus_scan_aps[1] or nil
+  local strict_checked = wifi_account.channel_strict == true or wifi.channel_strict == true
+%>
+<div class="cbi-section srunfusion-section">
+  <% if writable then %>
+  <div class="srunfusion-mobile-mode-bar" id="srunfusion-mobile-mode-bar">
+    <div class="srunfusion-mobile-pills">
+      <button type="button" class="srunfusion-mobile-pill <%=account_mode == 'wifi' and 'is-active' or ''%>" data-mobile-pick="wifi"><%:无线认证%></button>
+      <button type="button" class="srunfusion-mobile-pill <%=account_mode == 'pppoe' and 'is-active' or ''%>" data-mobile-pick="pppoe"><%:有线认证%></button>
+    </div>
+  </div>
+  <form id="srunfusion-wifi-action-form" method="post" action="<%=url('action')%>" class="srunfusion-action-carrier">
+    <input type="hidden" name="token" value="<%=token%>">
+    <input type="hidden" name="mode" value="wifi">
+    <input type="hidden" name="page" value="network">
+  </form>
+  <form id="srunfusion-wired-action-form" method="post" action="<%=url('action')%>" class="srunfusion-action-carrier">
+    <input type="hidden" name="token" value="<%=token%>">
+    <input type="hidden" name="mode" value="pppoe">
+    <input type="hidden" name="page" value="network">
+  </form>
+  <form id="srunfusion-both-action-form" method="post" action="<%=url('action')%>" class="srunfusion-action-carrier">
+    <input type="hidden" name="token" value="<%=token%>">
+    <input type="hidden" name="mode" value="both">
+    <input type="hidden" name="page" value="network">
+  </form>
+
+  <div class="srunfusion-auth-split" id="srunfusion-auth-split" data-mobile-mode="<%=account_mode%>">
+    <section class="srunfusion-auth-card" data-auth-col="wifi">
+      <div class="srunfusion-auth-header">
+        <h3><%:无线认证（DHCP + Portal）%></h3>
+        <span class="srunfusion-mode-pill <%=wireless.state == 'online' and 'is-online' or ''%>"><%=text(wifi_labels[wireless.state] or wireless.state)%></span>
+      </div>
+      <form method="post" action="<%=url('save')%>" id="srunfusion-wifi-form">
+        <input type="hidden" name="token" value="<%=token%>">
+        <input type="hidden" name="mode" value="account">
+        <input type="hidden" name="account_mode" value="wifi">
+        <input type="hidden" name="page" value="network">
+        <input type="hidden" name="wifi_advanced_present" value="1">
+        <input type="hidden" name="wifi_autostart_present" value="1">
+        <div class="srunfusion-card-fields">
+          <div class="srunfusion-inline-2">
+            <div class="cbi-value">
+              <label class="cbi-value-title" for="srunfusion-wifi-username"><%:无线学号 / 工号%></label>
+              <div class="cbi-value-field">
+                <input class="cbi-input-text" id="srunfusion-wifi-username" name="account_username"
+                  value="<%=escape(wifi_account.username or '')%>" placeholder="<%:例如 24000000@stu.nchu.edu.cn%>"
+                  autocomplete="username">
+              </div>
+            </div>
+            <div class="cbi-value">
+              <label class="cbi-value-title" for="srunfusion-wifi-password"><%:无线密码%></label>
+              <div class="cbi-value-field">
+                <input class="cbi-input-text" id="srunfusion-wifi-password" name="account_password"
+                  type="password" value="" placeholder="<%:留空保留已保存密码%>" autocomplete="new-password">
+              </div>
+            </div>
+          </div>
+          <p class="srunfusion-basic-status">
+            <%:SSID%>：<strong><%=escape(active_ssid)%></strong>
+            <% if wifi_iface_sel == "auto" then %>
+              · <%:接口自动优先可扫到校园网的 2.4 GHz%>
+              <% if recommended_wireless then %>（<%:推荐%>：<%=escape(recommended_wireless.name)%>）<% end %>
+            <% else %>
+              · <%:已选接口%>：<strong><%=escape(wifi_iface_sel)%></strong>
+            <% end %>
+            <% if top_scan then %>
+              · <%:已扫到%> <%=text(scan_count)%> <%:个接入点%>（<%=escape(top_scan.band ~= "" and (top_scan.band .. " ") or "")%><%:信道%> <%=text(top_scan.channel)%> / <%=text(top_scan.signal_dbm)%> dBm）
+            <% end %>
+          </p>
+          <div class="srunfusion-actions">
+            <button class="cbi-button cbi-button-save" type="submit"><%:保存无线设置%></button>
+            <% if wireless_installed then %>
+            <button class="cbi-button cbi-button-apply" type="submit" form="srunfusion-wifi-action-form" name="action" value="connect"><%:连接无线%></button>
+            <button class="cbi-button cbi-button-reset" type="submit" form="srunfusion-wifi-action-form" name="action" value="stop"><%:断开无线%></button>
+            <% end %>
+          </div>
+          <details class="srunfusion-settings srunfusion-col-drawer" id="srunfusion-wifi-advanced-drawer">
+            <summary><%:无线高级设置%></summary>
+            <div class="srunfusion-drawer-fields">
+              <div class="cbi-value">
+                <label class="cbi-value-title" for="srunfusion-wifi-interface"><%:Wi-Fi 接口%></label>
+                <div class="cbi-value-field">
+                  <% if #available_wireless > 0 then %>
+                  <select class="cbi-input-select" id="srunfusion-wifi-interface" name="wifi_interface">
+                    <option value="auto" data-network="<%=escape(recommended_wireless and recommended_wireless.network or '')%>" <%=wifi_iface_sel == "auto" and "selected" or ""%>><%:自动选择（优先能扫到校园网的 2.4 GHz STA）%><% if recommended_wireless then %> · <%=escape(recommended_wireless.name)%><% end %></option>
+                    <% for _, item in ipairs(available_wireless) do %>
+                      <option value="<%=escape(item.name)%>" data-network="<%=escape(item.network or '')%>" <%=wifi_iface_sel == item.name and "selected" or ""%>><%=text(wireless_choice_label(item))%></option>
+                    <% end %>
+                  </select>
+                  <span class="cbi-value-description"><%:已列出本机可用 STA 与无线射频（2.4G / 5G / 6G）；保持“自动选择”将优先选用能扫到校园网的 2.4 GHz 专用 STA。%></span>
+                  <% else %>
+                  <input class="cbi-input-text" id="srunfusion-wifi-interface" name="wifi_interface"
+                    value="<%=escape(wifi_account.wifi_interface or 'auto')%>" placeholder="auto">
+                  <% end %>
+                </div>
+              </div>
+              <div class="srunfusion-inline-2">
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-wifi-network"><%:DHCP 逻辑接口%></label>
+                  <div class="cbi-value-field">
+                    <% if #wireless_networks > 0 then %>
+                    <select class="cbi-input-select" id="srunfusion-wifi-network" name="wifi_network">
+                      <option value="" <%=wifi_account.wifi_network == "" and "selected" or ""%>><%:自动跟随所选 Wi-Fi 接口%></option>
+                      <% for _, item in ipairs(wireless_networks) do %>
+                        <option value="<%=escape(item.name)%>" data-interface="<%=escape(item.interface or '')%>" <%=wifi_account.wifi_network == item.name and "selected" or ""%>>
+                          <%=escape(item.name)%><% if item.device and item.device ~= "" then %> · <%=escape(item.device)%><% end %>
+                        </option>
+                      <% end %>
+                    </select>
+                    <% else %>
+                    <input class="cbi-input-text" id="srunfusion-wifi-network" name="wifi_network"
+                      value="<%=escape(wifi_account.wifi_network or '')%>" placeholder="<%:留空自动匹配或填写 campus_wifi%>">
+                    <% end %>
+                  </div>
+                </div>
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-wifi-profile"><%:无线账号复用%></label>
+                  <div class="cbi-value-field">
+                    <select class="cbi-input-select" id="srunfusion-wifi-profile" name="wifi_profile">
+                      <option value="" <%=wifi_account.source ~= "pppoe_profile" and "selected" or ""%>><%:使用上方独立无线账号%></option>
+                      <% for _, profile in ipairs(pppoe_profiles or {}) do %>
+                        <option value="<%=escape(profile.id)%>" <%=wifi_account.source == "pppoe_profile" and wifi_account.profile == profile.id and "selected" or ""%>><%:复用%> <%=escape(profile_label(profile))%></option>
+                      <% end %>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div class="srunfusion-inline-2">
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-wifi-ssid"><%:校园 Wi-Fi SSID%></label>
+                  <div class="cbi-value-field">
+                    <input class="cbi-input-text" id="srunfusion-wifi-ssid" name="wifi_ssid"
+                      value="<%=escape(active_ssid)%>" placeholder="NCHU_Wireless">
+                  </div>
+                </div>
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-network-preferred-channel"><%:主动指定信道%></label>
+                  <div class="cbi-value-field">
+                    <input class="cbi-input-text" id="srunfusion-network-preferred-channel" name="preferred_channel"
+                      value="<%=escape(wifi_account.preferred_channel ~= nil and wifi_account.preferred_channel or (wifi.preferred_channel or ''))%>"
+                      placeholder="<%:留空自动，例如 5 或 153%>">
+                  </div>
+                </div>
+              </div>
+              <div class="cbi-value">
+                <div class="cbi-value-field">
+                  <label><input type="checkbox" id="srunfusion-network-channel-strict" name="channel_strict"
+                    value="1" <%=strict_checked and "checked" or ""%>> <%:严格锁定指定信道（仅在指定信道内扫描与关联）%></label>
+                </div>
+              </div>
+              <p class="srunfusion-account-warning alert-message warning" id="srunfusion-wireless-pair-warning" hidden>
+                <%:当前 Wi-Fi 接口与 DHCP 逻辑接口不是同一个校园 STA 的配置，请重新选择。%>
+              </p>
+              <div class="srunfusion-subpanel-box" id="srunfusion-campus-scan-box">
+                <div class="srunfusion-subpanel-head">
+                  <p class="srunfusion-subpanel-title"><%:可扫描到的校园网信道与信号%>（<%=escape(active_ssid)%>）</p>
+                  <a class="srunfusion-ch-chip" href="<%=url()%>?rescan=1#srunfusion-wifi-advanced-drawer" style="text-decoration:none;"><%:重新扫描%></a>
+                </div>
+                <% if #scan_rows > 0 then %>
+                  <div class="srunfusion-scan-table-wrap">
+                    <table class="srunfusion-scan-table">
+                      <thead><tr><th><%:接口%></th><th><%:频段%></th><th><%:信道（点击填入）%></th><th><%:最强信号%></th></tr></thead>
+                      <tbody>
+                      <% for _, row in ipairs(scan_rows) do
+                        local best_cls = row.best_signal_level == "strong" and "srunfusion-sig-strong" or (row.best_signal_level == "medium" and "srunfusion-sig-medium" or "srunfusion-sig-weak")
+                      %>
+                        <tr>
+                          <td><strong><%=escape(row.interface)%></strong></td>
+                          <td><span class="srunfusion-band-tag"><%=escape(row.band ~= "" and row.band or "-")%></span></td>
+                          <td>
+                            <% if #(row.channels or {}) > 0 then %>
+                              <div class="srunfusion-scan-chips">
+                              <% for _, ch in ipairs(row.channels) do %>
+                                <button type="button" class="srunfusion-ch-chip" data-fill-channel="<%=escape(tostring(ch.channel or ''))%>" title="<%:点击填入主动指定信道%>"><%:信道%> <%=escape(tostring(ch.channel or '-'))%> · <%=ch.signal_dbm and (escape(tostring(ch.signal_dbm)) .. " dBm") or "-"%></button>
+                              <% end %>
+                              </div>
+                            <% elseif not row.is_up then %>
+                              <span class="srunfusion-muted"><%:接口未启用%></span>
+                            <% else %>
+                              <span class="srunfusion-muted"><%:暂未扫到%></span>
+                            <% end %>
+                          </td>
+                          <td>
+                            <% if row.best_signal_dbm then %>
+                              <span class="srunfusion-sig-tag <%=best_cls%>"><%=escape(tostring(row.best_signal_dbm))%> dBm</span>
+                            <% else %>
+                              <span class="srunfusion-muted">—</span>
+                            <% end %>
+                          </td>
+                        </tr>
+                      <% end %>
+                      </tbody>
+                    </table>
+                  </div>
+                  <span class="cbi-value-description"><%:已对本机全部无线接口过滤校园网 SSID，按接口与信道高密度汇总；点击信道可直接填入“主动指定信道”。%></span>
+                <% else %>
+                  <p class="srunfusion-muted" style="margin:0;"><%:暂未发现可扫描的无线接口。%></p>
+                <% end %>
+              </div>
+              <% if #(wifi_channel_caps.radios or {}) > 0 then %>
+              <div class="srunfusion-subpanel-box" id="srunfusion-radio-caps-box">
+                <p class="srunfusion-subpanel-title"><%:本机无线射频实际支持信道%></p>
+                <ul class="srunfusion-channel-caps">
+                  <% for _, radio in ipairs(wifi_channel_caps.radios or {}) do
+                    local ifnames = {}
+                    for _, iface in ipairs(radio.interfaces or {}) do ifnames[#ifnames + 1] = iface.name .. (iface.type ~= "" and ("(" .. iface.type .. ")") or "") end
+                  %>
+                    <li><span class="srunfusion-band-tag"><%=escape(#radio.bands > 0 and table.concat(radio.bands, "/") or "-")%></span> <strong><%=escape(radio.phy)%></strong><% if #ifnames > 0 then %> [<%=escape(table.concat(ifnames, ", "))%>]<% end %>：<%=escape(radio.channel_text ~= "" and radio.channel_text or "无可用信道")%></li>
+                  <% end %>
+                </ul>
+                <span class="cbi-value-description"><%:已过滤固件区域禁用的信道（disabled）。%></span>
+              </div>
+              <% end %>
+              <div class="srunfusion-inline-2">
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-wifi-bssid"><%:首选 BSSID%></label>
+                  <div class="cbi-value-field">
+                    <input class="cbi-input-text" id="srunfusion-wifi-bssid" name="preferred_bssid"
+                      value="<%=escape(wifi.preferred_bssid or '')%>" placeholder="<%:留空自动选择%>">
+                  </div>
+                </div>
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-wifi-portal"><%:Portal 地址%></label>
+                  <div class="cbi-value-field">
+                    <input class="cbi-input-text" id="srunfusion-wifi-portal" name="portal_url"
+                      value="<%=escape(wifi.portal_url or 'http://10.1.88.4')%>" placeholder="http://10.1.88.4">
+                  </div>
+                </div>
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-wifi-acid"><%:AC ID%></label>
+                  <div class="cbi-value-field">
+                    <input class="cbi-input-text" id="srunfusion-wifi-acid" name="ac_id"
+                      value="<%=escape(wifi.ac_id or 'auto')%>" placeholder="auto">
+                  </div>
+                </div>
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-wifi-resource"><%:校园资源探测地址%></label>
+                  <div class="cbi-value-field">
+                    <input class="cbi-input-text" id="srunfusion-wifi-resource" name="resource_url"
+                      value="<%=escape(wifi.resource_url or 'http://web.nchu.edu.cn/')%>" placeholder="http://web.nchu.edu.cn/">
+                  </div>
+                </div>
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-wifi-marker"><%:探测页应包含的文字%></label>
+                  <div class="cbi-value-field">
+                    <input class="cbi-input-text" id="srunfusion-wifi-marker" name="resource_marker"
+                      value="<%=escape(wifi.resource_marker or '')%>" placeholder="<%:选填%>">
+                  </div>
+                </div>
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-wifi-reconnect-delay"><%:断线后重连间隔（秒）%></label>
+                  <div class="cbi-value-field">
+                    <input class="cbi-input-text" id="srunfusion-wifi-reconnect-delay" name="reconnect_delay"
+                      value="<%=escape(wifi.reconnect_delay or '3')%>" placeholder="3" inputmode="numeric">
+                  </div>
+                </div>
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-wifi-cooldown"><%:失败 BSSID 冷却（秒）%></label>
+                  <div class="cbi-value-field">
+                    <input class="cbi-input-text" id="srunfusion-wifi-cooldown" name="failure_cooldown"
+                      value="<%=escape(wifi.failure_cooldown or '30')%>" placeholder="30" inputmode="numeric">
+                  </div>
+                </div>
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-wifi-dhcp-timeout"><%:关联后等待 DHCP（秒）%></label>
+                  <div class="cbi-value-field">
+                    <input class="cbi-input-text" id="srunfusion-wifi-dhcp-timeout" name="dhcp_timeout"
+                      value="<%=escape(wifi.dhcp_timeout or '20')%>" placeholder="20" inputmode="numeric">
+                  </div>
+                </div>
+              </div>
+              <div class="srunfusion-inline-2">
+                <div class="cbi-value">
+                  <div class="cbi-value-field">
+                    <label><input type="checkbox" id="srunfusion-wifi-reconnect-enabled" name="reconnect_enabled"
+                      value="1" <%=wifi.reconnect_enabled ~= false and "checked" or ""%>> <%:断线自动重连%></label>
+                  </div>
+                </div>
+                <div class="cbi-value">
+                  <div class="cbi-value-field">
+                    <label><input type="checkbox" id="srunfusion-autostart-wifi" name="autostart_wifi"
+                      value="1" <%=wifi_autostart and "checked" or ""%>> <%:开机自启动（无线）%></label>
+                  </div>
+                </div>
+              </div>
+              <div class="srunfusion-actions">
+                <button class="cbi-button cbi-button-save" type="submit"><%:保存无线高级设置%></button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </form>
+    </section>
+
+    <section class="srunfusion-auth-card" data-auth-col="pppoe">
+      <div class="srunfusion-auth-header">
+        <h3><%:有线认证（PPPoE）%></h3>
+        <span class="srunfusion-mode-pill <%=pppoe.state == 'online' and 'is-online' or ''%>"><%=text(pppoe_labels[pppoe.state] or pppoe.state)%></span>
+      </div>
+      <form method="post" action="<%=url('save')%>" id="srunfusion-wired-form">
+        <input type="hidden" name="token" value="<%=token%>">
+        <input type="hidden" name="mode" value="account">
+        <input type="hidden" name="account_mode" value="pppoe">
+        <input type="hidden" name="page" value="network">
+        <input type="hidden" name="wired_advanced_present" value="1">
+        <input type="hidden" name="wired_profile_enabled_present" value="1">
+        <input type="hidden" name="wired_autostart_present" value="1">
+        <div class="srunfusion-card-fields">
+          <div class="srunfusion-inline-2">
+            <div class="cbi-value">
+              <label class="cbi-value-title" for="srunfusion-wired-username"><%:有线学号 / 工号%></label>
+              <div class="cbi-value-field">
+                <input class="cbi-input-text" id="srunfusion-wired-username" name="account_username"
+                  value="<%=escape(wired_account.username or '')%>" placeholder="<%:例如 24000000@stu.nchu.edu.cn%>"
+                  autocomplete="username">
+              </div>
+            </div>
+            <div class="cbi-value">
+              <label class="cbi-value-title" for="srunfusion-wired-password"><%:有线密码%></label>
+              <div class="cbi-value-field">
+                <input class="cbi-input-text" id="srunfusion-wired-password" name="account_password"
+                  type="password" value="" placeholder="<%:留空保留已保存密码%>" autocomplete="new-password">
+              </div>
+            </div>
+          </div>
+          <p class="srunfusion-basic-status">
+            <%:默认接口%>：<strong><%=escape(wired_choice_label(physical_selection))%></strong>
+            <% if wired_detected and wired_detected[1] and physical_selection == "auto" then %>
+              · <%:当前检测到%> <%=escape(wired_choice_label(wired_detected[1].name))%>
+            <% end %>
+            · <%:已配置%> <%=text(#(pppoe_profiles or {}))%> <%:条线路%>
+          </p>
+          <div class="srunfusion-actions">
+            <button class="cbi-button cbi-button-save" type="submit"><%:保存有线设置%></button>
+            <% if wired_service and wired_service ~= 'srun-pppoe' then %>
+            <button class="cbi-button cbi-button-apply" type="submit" form="srunfusion-wired-action-form" name="action" value="connect"><%:连接有线%></button>
+            <button class="cbi-button cbi-button-reset" type="submit" form="srunfusion-wired-action-form" name="action" value="stop"><%:断开有线%></button>
+            <% end %>
+          </div>
+          <details class="srunfusion-settings srunfusion-col-drawer" id="srunfusion-wired-advanced-drawer">
+            <summary><%:有线高级设置（含双口聚合）%></summary>
+            <div class="srunfusion-drawer-fields">
+              <div class="srunfusion-subpanel-box" id="srunfusion-wired-lines-box">
+                <div class="srunfusion-subpanel-head">
+                  <p class="srunfusion-subpanel-title"><%:已配置有线线路（支持双口分别认证聚合）%></p>
+                  <% if #(pppoe_profiles or {}) > 0 then %>
+                  <button type="button" class="srunfusion-ch-chip" data-select-wired-profile="__new__"><%:＋ 新建第二条线路%></button>
+                  <% end %>
+                </div>
+                <% if #(pppoe_profiles or {}) > 0 then %>
+                <ul class="srunfusion-wired-list">
+                  <% for _, profile in ipairs(pppoe_profiles or {}) do %>
+                  <li class="srunfusion-wired-item">
+                    <button type="button" class="srunfusion-ch-chip" data-select-wired-profile="<%=escape(profile.id)%>"><%:编辑%> <%=escape(profile.username)%></button>
+                    <% if profile.alias and profile.alias ~= "" then %><span class="srunfusion-band-tag"><%=escape(profile.alias)%></span><% end %>
+                    <span class="srunfusion-band-tag"><%=escape(profile.physical_interface ~= "" and profile.physical_interface or "继承全局接口")%></span>
+                    <span class="srunfusion-muted"><%:权重%> <%=text(profile.weight or 1)%></span>
+                    <span class="srunfusion-sig-tag <%=profile.enabled and 'srunfusion-sig-strong' or 'srunfusion-sig-weak'%>"><%=profile.enabled and "启用" or "停用"%></span>
+                  </li>
+                  <% end %>
+                </ul>
+                <% else %>
+                <p class="srunfusion-muted" style="margin:0;"><%:填写上方学号密码保存后即创建主有线线路，之后可继续添加第二条线路绑定不同网口。%></p>
+                <% end %>
+              </div>
+              <div class="srunfusion-inline-2">
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-account-profile"><%:当前编辑线路%></label>
+                  <div class="cbi-value-field">
+                    <select class="cbi-input-select" id="srunfusion-account-profile" name="account_profile">
+                      <% if #(pppoe_profiles or {}) == 0 then %>
+                        <option value=""><%:首次保存时创建主线路%></option>
+                      <% end %>
+                      <% for _, profile in ipairs(pppoe_profiles or {}) do %>
+                        <option value="<%=escape(profile.id)%>"
+                          data-username="<%=escape(profile.username)%>"
+                          data-physical-interface="<%=escape(profile.physical_interface or '')%>"
+                          data-alias="<%=escape(profile.alias or '')%>"
+                          data-weight="<%=escape(tostring(profile.weight or 1))%>"
+                          data-enabled="<%=profile.enabled and '1' or '0'%>"
+                          <%=wired_account.profile == profile.id and "selected" or ""%>>
+                          <%=escape(profile_label(profile))%>
+                        </option>
+                      <% end %>
+                      <% if #(pppoe_profiles or {}) > 0 then %>
+                        <option value="__new__" data-username="" data-physical-interface="" data-alias="" data-weight="1" data-enabled="1" <%=wired_account.profile == "__new__" and "selected" or ""%>><%:新建第二条 PPPoE 线路%></option>
+                      <% end %>
+                    </select>
+                  </div>
+                </div>
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-profile-physical-interface"><%:此线路绑定物理网口%></label>
+                  <div class="cbi-value-field">
+                    <select class="cbi-input-select" id="srunfusion-profile-physical-interface" name="profile_physical_interface">
+                      <option value="" <%=wired_account.profile_physical_interface == "" and "selected" or ""%>><%:继承全局默认有线接口%></option>
+                      <% for _, name in ipairs(wired_options or {}) do %>
+                        <option value="<%=escape(name)%>" <%=wired_account.profile_physical_interface == name and "selected" or ""%>><%=escape(wired_choice_label(name))%></option>
+                      <% end %>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div class="srunfusion-inline-2">
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-profile-alias"><%:线路备注%></label>
+                  <div class="cbi-value-field">
+                    <input class="cbi-input-text" id="srunfusion-profile-alias" name="profile_alias"
+                      value="<%=escape(wired_account.alias or '')%>" placeholder="<%:例如 墙口 1 / 墙口 2%>">
+                  </div>
+                </div>
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-profile-weight"><%:线路聚合权重（1–256）%></label>
+                  <div class="cbi-value-field">
+                    <input class="cbi-input-text" id="srunfusion-profile-weight" name="profile_weight"
+                      value="<%=escape(tostring(wired_account.weight or 1))%>" inputmode="numeric" placeholder="1">
+                  </div>
+                </div>
+              </div>
+              <div class="srunfusion-inline-2">
+                <div class="cbi-value">
+                  <div class="cbi-value-field">
+                    <label><input type="checkbox" id="srunfusion-profile-enabled" name="profile_enabled"
+                      value="1" <%=wired_account.enabled ~= false and "checked" or ""%>> <%:启用此有线线路%></label>
+                  </div>
+                </div>
+                <div class="cbi-value">
+                  <div class="cbi-value-field">
+                    <label><input type="checkbox" id="srunfusion-autostart-pppoe" name="autostart_pppoe"
+                      value="1" <%=wired_autostart and "checked" or ""%>> <%:开机自启动（有线）%></label>
+                  </div>
+                </div>
+              </div>
+              <div class="srunfusion-inline-2">
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-physical-interface"><%:全局默认有线接口%></label>
+                  <div class="cbi-value-field">
+                    <select class="cbi-input-select" id="srunfusion-physical-interface" name="physical_interface">
+                      <% for _, name in ipairs(wired_options or {}) do %>
+                        <option value="<%=escape(name)%>" <%=physical_selection == name and "selected" or ""%>><%=escape(wired_choice_label(name))%></option>
+                      <% end %>
+                    </select>
+                  </div>
+                </div>
+                <div class="cbi-value">
+                  <label class="cbi-value-title" for="srunfusion-wired-resource-url"><%:有线校园资源探测地址%></label>
+                  <div class="cbi-value-field">
+                    <input class="cbi-input-text" id="srunfusion-wired-resource-url" name="wired_resource_url"
+                      value="<%=escape(resource_url)%>" placeholder="http://web.nchu.edu.cn/">
+                  </div>
+                </div>
+              </div>
+              <div class="srunfusion-subpanel-box" id="srunfusion-wired-ports-box">
+                <p class="srunfusion-subpanel-title"><%:本机物理网口与载波状态%></p>
+                <ul class="srunfusion-wired-list">
+                  <% for _, name in ipairs(wired_options or {}) do if name ~= "auto" then
+                    local info = wired_details[name]
+                  %>
+                    <li class="srunfusion-wired-item">
+                      <strong><%=escape(name)%></strong>
+                      <% if info and info.is_usb then %><span class="srunfusion-band-tag">USB</span><% end %>
+                      <% if info and info.carrier then %>
+                        <span class="srunfusion-sig-tag srunfusion-sig-strong"><%:已接通%><% if info.speed then %> · <%=escape(tostring(info.speed))%> Mb/s<% end %></span>
+                      <% else %>
+                        <span class="srunfusion-muted"><%:未接网线%></span>
+                      <% end %>
+                    </li>
+                  <% end end %>
+                </ul>
+                <span class="cbi-value-description"><%:双口聚合用法：两个墙上网口接路由器两个有线口并分别绑定不同物理网口（如 eth0、eth3），开启下方“多链路分流聚合加速”即可叠加带宽。%></span>
+              </div>
+              <div class="srunfusion-actions">
+                <button class="cbi-button cbi-button-save" type="submit"><%:保存有线高级设置%></button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <details class="srunfusion-settings srunfusion-shared-drawer" id="srunfusion-shared-advanced-drawer">
+    <summary><%:全局高级设置（多链路聚合、IPv6 与时间）%></summary>
+    <form method="post" action="<%=url('save')%>" id="srunfusion-shared-preferences-form">
+      <input type="hidden" name="token" value="<%=token%>">
+      <input type="hidden" name="mode" value="preferences">
+      <input type="hidden" name="page" value="network">
+      <div class="srunfusion-shared-grid">
+        <section class="srunfusion-drawer-card">
+          <h4><%:连接策略与多链路聚合%></h4>
+          <div class="cbi-value">
+            <label class="cbi-value-title" for="srunfusion-connection-policy"><%:无线有线同时连接%></label>
+            <div class="cbi-value-field">
+              <label><input type="checkbox" id="srunfusion-connection-policy" name="connection_policy"
+                value="both" <%=connection_policy.mode == "both" and "checked" or ""%>> <%:双链路并行在线%></label>
+            </div>
+          </div>
+          <div class="cbi-value">
+            <label class="cbi-value-title" for="srunfusion-link-aggregation"><%:多链路分流聚合加速%></label>
+            <div class="cbi-value-field">
+              <label><input type="checkbox" id="srunfusion-link-aggregation" name="link_aggregation"
+                value="1" <%=connection_policy.aggregate and "checked" or ""%>> <%:启用多链路负载均衡（双有线口 / 有线 + 无线多线程加速）%></label>
+            </div>
+          </div>
+          <div class="cbi-value">
+            <label class="cbi-value-title" for="srunfusion-routing-policy"><%:负载均衡策略%></label>
+            <div class="cbi-value-field">
+              <select class="cbi-input-select" id="srunfusion-routing-policy" name="routing_policy">
+                <option value="round_robin" <%=routing_settings.policy == "round_robin" and "selected" or ""%>><%:轮询（round_robin · 推荐）%></option>
+                <option value="balanced" <%=routing_settings.policy == "balanced" and "selected" or ""%>><%:按权重分配（balanced）%></option>
+                <option value="equal" <%=routing_settings.policy == "equal" and "selected" or ""%>><%:等概率均分（equal）%></option>
+                <option value="primary" <%=routing_settings.policy == "primary" and "selected" or ""%>><%:主线优先（primary）%></option>
+              </select>
+            </div>
+          </div>
+          <div class="srunfusion-inline-2">
+            <div class="cbi-value">
+              <label class="cbi-value-title" for="srunfusion-wireless-weight"><%:无线聚合权重%></label>
+              <div class="cbi-value-field">
+                <input class="cbi-input-text" id="srunfusion-wireless-weight" name="routing_wireless_weight"
+                  value="<%=escape(tostring(routing_settings.wireless_weight or 1))%>" inputmode="numeric" placeholder="1">
+              </div>
+            </div>
+            <div class="cbi-value">
+              <label class="cbi-value-title" for="srunfusion-wired-profile"><%:主有线线路%></label>
+              <div class="cbi-value-field">
+                <select class="cbi-input-select" id="srunfusion-wired-profile" name="wired_profile">
+                  <% for _, profile in ipairs(pppoe_profiles or {}) do %>
+                    <option value="<%=escape(profile.id)%>" <%=connection_policy.wired_profile == profile.id and "selected" or ""%>><%=escape(profile_label(profile))%></option>
+                  <% end %>
+                  <% if #(pppoe_profiles or {}) == 0 then %>
+                    <option value=""><%:尚未保存有线账号%></option>
+                  <% end %>
+                </select>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="srunfusion-drawer-card">
+          <h4><%:IPv6 共享（PD / NAT66）%></h4>
+          <div class="cbi-value">
+            <label class="cbi-value-title" for="srunfusion-ipv6-mode"><%:IPv6 共享模式%></label>
+            <div class="cbi-value-field">
+              <select class="cbi-input-select" id="srunfusion-ipv6-mode" name="ipv6_mode">
+                <option value="auto" <%=ipv6_settings.mode == "auto" and "selected" or ""%>><%:启用：PD 优先，无 PD 时 NAT66%></option>
+                <option value="pd" <%=ipv6_settings.mode == "pd" and "selected" or ""%>><%:仅使用 IPv6 PD%></option>
+                <option value="nat66" <%=ipv6_settings.mode == "nat66" and "selected" or ""%>><%:使用 ULA + NAT66%></option>
+                <option value="off" <%=ipv6_settings.mode == "off" and "selected" or ""%>><%:关闭 IPv6 共享%></option>
+              </select>
+            </div>
+          </div>
+          <div class="cbi-value">
+            <div class="cbi-value-field">
+              <label><input type="checkbox" id="srunfusion-ipv6-configure-lan" name="ipv6_configure_lan"
+                value="1" <%=ipv6_settings.configure_lan and "checked" or ""%>> <%:自动下发 LAN RA / DHCPv6%></label>
+            </div>
+          </div>
+          <div class="srunfusion-inline-2">
+            <div class="cbi-value">
+              <label class="cbi-value-title" for="srunfusion-lan-interface"><%:LAN 接口%></label>
+              <div class="cbi-value-field">
+                <input class="cbi-input-text" id="srunfusion-lan-interface" name="lan_interface"
+                  value="<%=escape(ipv6_settings.lan_interface)%>" placeholder="br-lan">
+              </div>
+            </div>
+            <div class="cbi-value">
+              <label class="cbi-value-title" for="srunfusion-pd-timeout"><%:PD 等待时间（秒）%></label>
+              <div class="cbi-value-field">
+                <input class="cbi-input-text" id="srunfusion-pd-timeout" name="pd_timeout"
+                  value="<%=escape(tostring(ipv6_settings.pd_timeout))%>" inputmode="numeric">
+              </div>
+            </div>
+          </div>
+          <div class="cbi-value">
+            <label class="cbi-value-title" for="srunfusion-ula-prefix"><%:ULA 前缀%></label>
+            <div class="cbi-value-field">
+              <input class="cbi-input-text" id="srunfusion-ula-prefix" name="ula_prefix"
+                value="<%=escape(ipv6_settings.ula_prefix)%>" placeholder="fd71:7171:1::/64">
+            </div>
+          </div>
+        </section>
+
+        <section class="srunfusion-drawer-card">
+          <h4><%:网络时间同步%></h4>
+          <div class="cbi-value">
+            <label class="cbi-value-title" for="srunfusion-time-bootstrap"><%:认证前取时%></label>
+            <div class="cbi-value-field">
+              <select class="cbi-input-select" id="srunfusion-time-bootstrap" name="time_bootstrap_protocol">
+                <option value="srun3" <%=time_bootstrap_protocol == "srun3" and "selected" or ""%>><%:使用临时认证取时%></option>
+                <option value="off" <%=time_bootstrap_protocol == "off" and "selected" or ""%>><%:关闭认证前取时%></option>
+              </select>
+            </div>
+          </div>
+          <div class="cbi-value">
+            <label class="cbi-value-title" for="srunfusion-time-sources"><%:时间源%></label>
+            <div class="cbi-value-field">
+              <textarea class="cbi-input-text" id="srunfusion-time-sources" name="time_sources"
+                rows="4" placeholder="ntp://10.1.1.1&#10;http://10.1.88.4/&#10;ntp://10.1.88.4"><%=escape(table.concat(displayed_time_sources or {}, string.char(10)))%></textarea>
+              <span class="cbi-value-description"><%:每行一个 NTP 或 HTTP(S) 地址，留空恢复校园网默认值。%></span>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div class="cbi-page-actions srunfusion-actions" style="margin-top:.55rem;">
+        <button class="cbi-button cbi-button-save" type="submit"><%:保存全局高级设置%></button>
+        <% if connection_policy.mode == "both" then %>
+        <button class="cbi-button cbi-button-apply" type="submit" form="srunfusion-both-action-form" name="action" value="connect"><%:同时连接无线和有线%></button>
+        <button class="cbi-button cbi-button-reset" type="submit" form="srunfusion-both-action-form" name="action" value="stop"><%:同时断开无线和有线%></button>
+        <% end %>
+      </div>
+    </form>
+  </details>
+
+  <script>
+  (function () {
+    var split = document.getElementById('srunfusion-auth-split');
+    var mobilePills = document.querySelectorAll('[data-mobile-pick]');
+    function setMobileMode(nextMode) {
+      var val = nextMode === 'wifi' ? 'wifi' : 'pppoe';
+      if (split) split.setAttribute('data-mobile-mode', val);
+      for (var i = 0; i < mobilePills.length; i++) {
+        mobilePills[i].classList.toggle('is-active', mobilePills[i].getAttribute('data-mobile-pick') === val);
+      }
+    }
+    for (var i = 0; i < mobilePills.length; i++) {
+      mobilePills[i].addEventListener('click', function () {
+        setMobileMode(this.getAttribute('data-mobile-pick'));
+      });
+    }
+    var wifiDrawer = document.getElementById('srunfusion-wifi-advanced-drawer');
+    if (wifiDrawer && (window.location.search.indexOf('rescan=1') >= 0 || window.location.hash === '#srunfusion-wifi-advanced-drawer')) {
+      wifiDrawer.open = true;
+    }
+
+    var wifiNetwork = document.getElementById('srunfusion-wifi-network');
+    var wifiInterface = document.getElementById('srunfusion-wifi-interface');
+    var wifiProfile = document.getElementById('srunfusion-wifi-profile');
+    var wifiUsername = document.getElementById('srunfusion-wifi-username');
+    var pairWarning = document.getElementById('srunfusion-wireless-pair-warning');
+    function selectedOption(select) {
+      if (!select || !select.options || select.selectedIndex < 0) return null;
+      return select.options[select.selectedIndex];
+    }
+    function syncWirelessPair(preferInterface) {
+      if (!wifiNetwork || !wifiInterface || wifiNetwork.tagName !== 'SELECT'
+          || wifiInterface.tagName !== 'SELECT') return;
+      var networkOption = selectedOption(wifiNetwork);
+      var interfaceOption = selectedOption(wifiInterface);
+      var linkedInterface = networkOption && networkOption.getAttribute('data-interface') || '';
+      var linkedNetwork = interfaceOption && interfaceOption.getAttribute('data-network') || '';
+      if (preferInterface && linkedNetwork) {
+        for (var j = 0; j < wifiNetwork.options.length; j++) {
+          if (wifiNetwork.options[j].value === linkedNetwork) {
+            wifiNetwork.selectedIndex = j;
+            networkOption = wifiNetwork.options[j];
+            linkedInterface = networkOption.getAttribute('data-interface') || '';
+            break;
+          }
+        }
+      } else if (!preferInterface && linkedInterface) {
+        for (var k = 0; k < wifiInterface.options.length; k++) {
+          if (wifiInterface.options[k].value === linkedInterface) {
+            wifiInterface.selectedIndex = k;
+            interfaceOption = wifiInterface.options[k];
+            linkedNetwork = interfaceOption.getAttribute('data-network') || '';
+            break;
+          }
+        }
+      }
+      if (pairWarning) {
+        var mismatch = (wifiInterface.value !== 'auto' && linkedInterface && linkedInterface !== wifiInterface.value)
+          || (wifiNetwork.value !== '' && linkedNetwork && linkedNetwork !== wifiNetwork.value);
+        pairWarning.hidden = !mismatch;
+      }
+    }
+    if (wifiNetwork) wifiNetwork.addEventListener('change', function () { syncWirelessPair(false); });
+    if (wifiInterface) wifiInterface.addEventListener('change', function () { syncWirelessPair(true); });
+    if (wifiProfile && wifiUsername) {
+      wifiProfile.addEventListener('change', function () {
+        if (wifiProfile.value !== '') {
+          wifiUsername.placeholder = '<%:已选择复用有线账号，可留空%>';
+        } else {
+          wifiUsername.placeholder = '<%:例如 24000000@stu.nchu.edu.cn%>';
+        }
+      });
+    }
+
+    var channelChips = document.querySelectorAll('[data-fill-channel]');
+    var preferredChInput = document.getElementById('srunfusion-network-preferred-channel');
+    for (var chIdx = 0; chIdx < channelChips.length; chIdx++) {
+      channelChips[chIdx].addEventListener('click', function () {
+        if (preferredChInput) {
+          preferredChInput.value = this.getAttribute('data-fill-channel') || '';
+          preferredChInput.focus();
+        }
+      });
+    }
+
+    var pppoeProfile = document.getElementById('srunfusion-account-profile');
+    var wiredUsername = document.getElementById('srunfusion-wired-username');
+    var profilePhy = document.getElementById('srunfusion-profile-physical-interface');
+    var profileAlias = document.getElementById('srunfusion-profile-alias');
+    var profileWeight = document.getElementById('srunfusion-profile-weight');
+    var profileEnabled = document.getElementById('srunfusion-profile-enabled');
+    var wiredDrawer = document.getElementById('srunfusion-wired-advanced-drawer');
+    function syncWiredProfile() {
+      var opt = selectedOption(pppoeProfile);
+      if (!opt) return;
+      if (wiredUsername) wiredUsername.value = opt.getAttribute('data-username') || '';
+      if (profilePhy) profilePhy.value = opt.getAttribute('data-physical-interface') || '';
+      if (profileAlias) profileAlias.value = opt.getAttribute('data-alias') || '';
+      if (profileWeight) profileWeight.value = opt.getAttribute('data-weight') || '1';
+      if (profileEnabled) profileEnabled.checked = (opt.getAttribute('data-enabled') || '1') !== '0';
+    }
+    if (pppoeProfile) pppoeProfile.addEventListener('change', syncWiredProfile);
+    var wiredPickBtns = document.querySelectorAll('[data-select-wired-profile]');
+    for (var wb = 0; wb < wiredPickBtns.length; wb++) {
+      wiredPickBtns[wb].addEventListener('click', function () {
+        if (!pppoeProfile) return;
+        pppoeProfile.value = this.getAttribute('data-select-wired-profile') || '';
+        syncWiredProfile();
+        if (wiredDrawer) wiredDrawer.open = true;
+        if (wiredUsername) wiredUsername.focus();
+      });
+    }
+    syncWirelessPair(false);
+  }());
+  </script>
+  <% else %>
+  <p class="srunfusion-summary"><%:当前登录用户没有写入权限。%></p>
+  <% end %>
+</div>
+<% else %>
+<p class="srunfusion-summary"><%:请选择上方页面。%></p>
+<% end %>
+</div>
+<%+footer%>

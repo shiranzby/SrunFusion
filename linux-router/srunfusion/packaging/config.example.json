@@ -1,0 +1,57 @@
+{
+  "version": "1.0",
+  "physical_interface": "eth0",
+  "profiles": [
+    {
+      "id": "primary",
+      "label": "主账号",
+      "username": "YOUR_ACCOUNT@stu.nchu.edu.cn",
+      "password": "YOUR_PASSWORD",
+      "physical_interface": "eth0",
+      "unit": 10,
+      "weight": 1,
+      "enabled": true,
+      "ipv6_enabled": true
+    },
+    {
+      "id": "secondary",
+      "label": "第二账号",
+      "username": "SECOND_ACCOUNT@stu.nchu.edu.cn",
+      "password": "SECOND_PASSWORD",
+      "physical_interface": "eth1",
+      "unit": 11,
+      "weight": 1,
+      "enabled": false,
+      "ipv6_enabled": true
+    }
+  ],
+  "time": {
+    "sources": ["ntp://10.1.1.1", "http://10.1.88.4/", "ntp://10.1.88.4"],
+    "bootstrap_protocol": "srun3",
+    "refresh_seconds": 1800
+  },
+  "routing": {
+    "enabled": true,
+    "policy": "balanced",
+    "lan_interface": "br-lan",
+    "lan_network": "192.168.6.0/24"
+  },
+  "dns": {
+    "enabled": true,
+    "servers": ["10.1.1.1", "8.8.8.8"],
+    "campus_enabled": true,
+    "campus_server": "10.1.1.1",
+    "campus_domains": ["nchu.edu.cn"]
+  },
+  "ipv6": {
+    "mode": "auto",
+    "upstream_profile": "primary",
+    "lan_interface": "br-lan",
+    "lan_uci_section": "lan",
+    "ula_prefix": "fd71:7171:1::/64",
+    "pd_hint": "auto",
+    "pd_timeout": 12,
+    "configure_lan": true,
+    "devices": []
+  }
+}

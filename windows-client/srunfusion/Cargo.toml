@@ -1,0 +1,96 @@
+[package]
+name = "srunfusion"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.91"
+description = "深澜校园网 · 原生客户端（Win32 / windows-sys）"
+
+[[bin]]
+name = "SrunFusion"
+path = "src/main.rs"
+
+[workspace]
+members = [".", "vpn-core"]
+
+[dependencies]
+socket2 = "0.5"
+srun-vpn-core = { path = "vpn-core" }
+windows-sys = { version = "0.60", features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Shell",
+  "Win32_UI_Input",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Input_Ime",
+  "Win32_System_Time",
+  "Win32_System_IO",
+  "Win32_System_Registry",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
+  "Win32_Networking_WinSock",
+  "Win32_Networking_WinHttp",
+  "Win32_Networking_WinInet",
+  "Win32_UI_Controls_Dialogs",
+  "Win32_Security",
+  "Win32_System_Com",
+  "Win32_UI_Controls",
+  "Win32_UI_HiDpi",
+  "Win32_Graphics_Gdi",
+  "Win32_Graphics_Dwm",
+  "Win32_System_LibraryLoader",
+  "Win32_Storage_FileSystem",
+  "Win32_System_DataExchange",
+  "Win32_System_Memory",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_System_ProcessStatus",
+  "Win32_NetworkManagement_Rras",
+  "Win32_NetworkManagement_WiFi",
+  "Win32_NetworkManagement_WindowsFilteringPlatform",
+  "Win32_System_Rpc",
+  "Win32_Security_Cryptography",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+winreg = "0.55"
+# 联网配置代理后启用：cargo add windui
+# windui = "0.31"
+md-5 = "0.10"
+sha1 = "0.10"
+hmac = "0.12"
+hex = "0.4"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[build-dependencies]
+embed-resource = "3.0.12"
+
+# ── 方案 B 验证用（D2D + DXGI + DirectComposition），与 windows-sys 并存
+[dependencies.windows]
+version = "0.58"
+features = [
+  "Foundation_Numerics",
+  "Foundation_Collections",
+  "Devices_Radios",
+  "Win32_Foundation",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_Graphics_Gdi",
+  "Win32_Graphics_Direct2D",
+  "Win32_Graphics_Direct2D_Common",
+  "Win32_Graphics_DirectWrite",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_Graphics_Imaging",
+  "Win32_Graphics_DirectComposition",
+  "Win32_Graphics_Dwm",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Com",
+]

@@ -1,0 +1,191 @@
+# SrunFusion v1.0.0 单文件版使用说明
+
+面向 Linux / OpenWrt 的有线 PPPoE 接入和独立无线 DHCP + Portal 接入。迁移、分发只需一个 `SrunFusion_1.0.0_linux_python.py`，菜单、监控、自启动安装和运行逻辑均内置。无线服务不会覆盖现役有线 PPPoE 配置。
+
+## 第一次使用
+
+把 `SrunFusion_1.0.0_linux_python.py` 上传到路由器，例如 `/root/SrunFusion_1.0.0_linux_python.py`，通过 SSH 执行：
+
+```sh
+python3 /root/SrunFusion_1.0.0_linux_python.py
+```
+
+无参数直接进入保留 7.0d 操作习惯的主菜单：
+
+```text
+1) 启动连接
+2) 断开连接
+3) 账号连接配置
+4) 查看日志
+5) 监控面板
+6) 安装开机自启
+7) 卸载服务
+8) 设置时间
+9) 重新连接
+0) 退出
+```
+
+新设备先选 **3 账号连接配置** 添加账号、选择负载均衡与 IPv6 共享方式，再选 **6** 安装自启。物理 WAN、LAN 接口及网段放在负载均衡的高级接口配置中。
+
+服务已安装时，菜单 **6** 是幂等操作，只检查或启用自启。需要启动已停止的服务可选菜单 **1**。更新脚本使用显式 `install` 命令。
+
+## 安装后的唯一入口
+
+```sh
+python3 /root/srunfusion/srunfusion.py
+```
+
+此路径是设备上唯一现役 Python 脚本。账号和偏好保存在私有 `/etc/srunfusion/config.json`，不会写入分发脚本。
+
+## 有线 PPPoE
+
+有线主线继续由 Python v1.0.0 管理，支持多账号 PPP 会话、按连接分流、校园 DNS、IPv6 PD/NAT66、菜单和 procd 自启动。无线服务和 LuCI 不会自动停用现役有线入口。
+
+每个 PPPoE 账号可以在配置中指定 `physical_interface`。省略该字段或设为空时，
+账号继承顶层 `physical_interface`，兼容旧配置；填写 `eth0`、`eth1` 等接口名后，
+该账号会在对应物理接口上创建自己的 macvlan 和 PPP 会话。`auto` 继续按当前有
+载波的接口自动选择。启用多个物理接口前应分别确认载波、协商速率和对端交换端口，
+再进行真实拨号验收。
+
+双 PPP 会话提供独立的 PPP 出口和按连接分流能力。它不会自动把单个 TCP 连接的
+吞吐相加，能否获得总吞吐提升取决于连接数量、路由策略、对端服务和两条链路的
+实际协商速率。
+
+## 无线配置
+
+无线配置文件为 `/etc/srunfusion/wifi.json`。配置分为两种模式：
+
+- `network` 非空时，表示 OpenWrt netifd DHCP 逻辑接口。netifd 负责 STA 和 DHCP，Srun 负责 BSSID、租约、Portal 和校园资源状态。
+- `network` 为空且 `interface` 已指定时，表示普通 Linux 专用 STA。Srun 会在 `/var/run/srunfusion-wifi/<interface>/` 生成自己的配置，启动自己的 `wpa_supplicant`，关联完成后启动一个 `dhclient` 或 `udhcpc`。
+
+普通 Linux 示例：
+
+```json
+{
+  "network": "",
+  "interface": "wlan0",
+  "ssid": "NCHU_Wireless",
+  "preferred_bssid": "",
+  "runtime_dir": "/var/run/srunfusion-wifi",
+  "portal_url": "http://10.1.88.4",
+  "ac_id": "auto",
+  "username": "<SRUN_USERNAME>",
+  "password": "<SRUN_PASSWORD>",
+  "resource_url": "http://web.nchu.edu.cn/",
+  "resource_marker": "",
+  "reconnect_delay": 3,
+  "failure_cooldown": 30,
+  "dhcp_timeout": 20
+}
+```
+
+配置和启动：
+
+```sh
+python3 /root/SrunFusion_1.0.0_linux_python.py wifi-config --config /etc/srunfusion/wifi.json
+python3 /root/SrunFusion_1.0.0_linux_python.py wifi-check --config /etc/srunfusion/wifi.json
+python3 /root/SrunFusion_1.0.0_linux_python.py wifi-daemon --config /etc/srunfusion/wifi.json
+```
+
+服务按以下顺序确认无线状态：
+
+```text
+扫描同名 SSID
+  → 选择 BSSID 和频率
+  → 确认关联
+  → 确认 IPv4 租约与网关
+  → Portal 登录和在线状态
+  → 校园资源探测
+```
+
+`associated` 只代表已经关联，`leased` 代表已经取得有效 IPv4，`online` 代表 Portal 已确认。没有租约时不会提交 Portal。
+
+首次确认关联后会立即固定当前 BSSID。断线后默认等待 3 秒，失败 BSSID 冷却 30 秒。异步扫描会等待新结果出现或达到 8 秒上限。当前 BSSID 仍可用时会优先保持，只有当前 AP 不可用、DHCP 超时或被冷却后才切换同名 AP。普通 Linux 发现外部 `wpa_cli` 控制 socket 时会复用外部 supplicant，不启动第二个 supplicant，也不停止外部网络管理器。
+
+## 无线状态和停止
+
+```sh
+python3 /root/SrunFusion_1.0.0_linux_python.py wifi-status
+cat /var/run/srunfusion-wifi/status.json
+iw dev wlan0 link
+ip -4 addr show dev wlan0
+ip -4 route show dev wlan0
+```
+
+停止服务会注销本进程拥有的 Portal 会话，停止本进程启动的 DHCP 和 supplicant，并删除本进程创建的运行文件。OpenWrt netifd 模式只恢复本服务修改的 BSSID，并把 DHCP 生命周期交还给 netifd。
+
+## 自动取时和认证
+
+```text
+开机启动同一脚本
+  → 尝试可达的校园时间源
+  → 无通路时，主账号以 SRUN3 建立临时 PPP
+  → 绑定临时 PPP 取得真实 SNTP / HTTP Date 并校时
+  → 停止临时会话，以 S4 启动正式账号
+```
+
+默认校园时间源：
+
+```text
+ntp://10.1.1.1
+http://10.1.88.4/
+ntp://10.1.88.4
+```
+
+`ntp://` 使用 SNTP，`http://` 读取服务器实际返回的 HTTP Date。临时会话没有取到有效时间时明确等待，不把保存的旧时间当作本次校时成功。
+
+## 负载均衡、IPv6 和 DNS
+
+负载均衡、IPv6 共享、校园 DNS 保护和恢复默认设置仍由主菜单 **3** 管理。账号、接口、路由和 DNS 配置不会因为新增无线服务自动改变。每个 PPPoE profile 可以设置独立的 `physical_interface`，留空时继承顶层接口，适合两个物理网口分别建立 PPP 会话。
+
+IPv6 共享优先使用校园下发的 PD。没有 PD 时可以使用已配置的 ULA + NAT66 方案，但单机窄范围验通不能替代多设备自动下发验收。
+
+校园 DNS 默认把 `nchu.edu.cn` 及其子域名定向到 `10.1.1.1`。普通上游默认保留 `10.1.1.1` 和 `8.8.8.8`。
+
+## OpenWrt IPK 与 LuCI
+
+推荐构建 **Go 原生零 Python 版**（例如 `aarch64_cortex-a53`、`mipsel_24kc`、`x86_64`），也可构建 **Python v1.0.0 `all` 架构版**：
+
+```sh
+# Go 原生零 Python IPK（推荐）
+python3 tools/build-srunfusion-native.py
+python3 packaging/openwrt/build-ipk.py --runtime native --architecture aarch64_cortex-a53 --skip-build
+
+# Python 全架构兼容 IPK
+python3 tools/build-srunfusion-release.py
+python3 packaging/openwrt/build-ipk.py --runtime python --skip-build
+```
+
+安装前备份现有配置：
+
+```sh
+cp -p /etc/srunfusion/config.json /tmp/srunfusion-config.json
+opkg install /tmp/SrunFusion_1.0.0-1_aarch64_cortex-a53.ipk
+opkg install /tmp/SrunFusion_1.0.0-1_luci_all.ipk
+```
+
+LuCI 页面提供「校园网络」「连接监控」「连接日志」三个入口，统一支持有线 PPPoE（含双物理口多拨）与无线 DHCP + Portal（含射频支持信道探测、SSID 扫描优选与无线+有线多链路聚合）。Go 原生版无需 `python3-light`，无线管控需要固件提供 `iw`、`wpa_cli`、`ubus` 和 DHCP 客户端。安装包不会覆盖现役 `/etc/init.d/srunfusion` 或 `/etc/init.d/srun-pppoe`。
+
+无线服务需要显式启动：
+
+```sh
+/etc/init.d/srunfusion-wifi enable
+/etc/init.d/srunfusion-wifi start
+```
+
+### LuCI 三页结构说明
+
+- **校园网络**：桌面端左右分栏同时展示无线认证（DHCP + Portal）与有线认证（PPPoE），各自折叠对应高级设置；移动端提供简洁的双按钮切换器；页面底部集成全局多链路聚合、IPv6 与时间同步折叠设置。
+- **连接监控**：统一展示无线与有线连接运行状态、活动「认证会话」流量与在线时长，支持 1/3/5/10 秒自动刷新（默认 3 秒）。
+- **连接日志**：汇总拨号日志、运行态诊断事件与相关系统日志（已脱敏，最多显示最近 500 条），标题栏内置日志刷新按钮。
+
+以上配置继续使用 `/etc/srunfusion/config.json` 与 `/etc/srunfusion/wifi.json`，空密码提交保留已有凭据。
+
+## 更新与恢复
+
+```sh
+python3 /root/SrunFusion_1.0.0_linux_python.py install
+python3 /root/srunfusion/srunfusion.py rollback
+```
+
+更新会保存安装前文件和服务状态。失败时恢复安装前文件和服务状态。

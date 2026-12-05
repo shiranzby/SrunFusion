@@ -1,0 +1,44 @@
+#include <windows.h>
+
+// 说明：本文件以 GBK(cp936) 保存，并显式声明代码页。
+// 版本信息同时提供 zh-CN(0804) 与 en-US(0409) 两个字符串块：
+// 任务管理器等组件不一定按 zh-CN 查找，缺 0409 块会显示成问号。
+#pragma code_page(936)
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+1 ICON "icon.ico"
+
+1 VERSIONINFO
+FILEVERSION    SRUN_FILE_VERSION
+PRODUCTVERSION SRUN_FILE_VERSION
+FILEOS         VOS_NT_WINDOWS32
+FILETYPE       VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "080404b0"
+    BEGIN
+      VALUE "FileDescription",  "深澜校园网 · 有线/无线认证客户端 (author: shiran)"
+      VALUE "FileVersion",      SRUN_VERSION_TEXT
+      VALUE "InternalName",     "SrunFusion"
+      VALUE "OriginalFilename", "SrunFusion.exe"
+      VALUE "ProductName",      "深澜校园网"
+      VALUE "ProductVersion",   SRUN_VERSION_TEXT
+      VALUE "LegalCopyright",   "author: shiran"
+    END
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "FileDescription",  "深澜校园网 · 有线/无线认证客户端 (author: shiran)"
+      VALUE "FileVersion",      SRUN_VERSION_TEXT
+      VALUE "InternalName",     "SrunFusion"
+      VALUE "OriginalFilename", "SrunFusion.exe"
+      VALUE "ProductName",      "深澜校园网"
+      VALUE "ProductVersion",   SRUN_VERSION_TEXT
+      VALUE "LegalCopyright",   "author: shiran"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x804, 1200, 0x409, 1200
+  END
+END

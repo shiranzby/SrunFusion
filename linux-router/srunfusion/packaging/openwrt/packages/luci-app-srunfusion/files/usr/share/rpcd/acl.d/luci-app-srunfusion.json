@@ -1,0 +1,15 @@
+{
+  "luci-app-srunfusion": {
+    "description": "View and manage Srun campus connections",
+    "read": {
+      "ubus": {
+        "session": ["access"]
+      }
+    },
+    "write": {
+      "ubus": {
+        "session": ["access"]
+      }
+    }
+  }
+}

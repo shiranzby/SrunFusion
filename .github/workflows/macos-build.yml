@@ -1,0 +1,50 @@
+name: Build & Verify macOS SrunFusion
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "macos-client/**"
+      - "windows-client/srunfusion/vpn-core/**"
+      - ".github/workflows/macos-build.yml"
+
+jobs:
+  build-macos:
+    name: Build & Test macOS Universal2 (arm64 + x86_64)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain (1.91+ with Universal2 targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Ensure OpenSSL 3 and Python Pillow are available
+        run: |
+          if [[ ! -f /opt/homebrew/opt/openssl@3/lib/libssl.3.dylib ]]; then
+            brew install openssl@3
+          fi
+          ls -la /opt/homebrew/opt/openssl@3/lib/libssl.3.dylib /opt/homebrew/opt/openssl@3/lib/libcrypto.3.dylib
+          python3 -m pip install --quiet pillow || true
+
+      - name: Run srun-vpn-core tests on real macOS
+        run: cargo test --manifest-path windows-client/srunfusion/vpn-core/Cargo.toml
+
+      - name: Run srunfusion-macos-core tests on real macOS
+        run: cargo test --manifest-path macos-client/srunfusion/core/Cargo.toml
+
+      - name: Build Universal2 SrunFusion.app & DMG
+        run: bash macos-client/srunfusion/scripts/build-macos-app.sh 1.0.0
+
+      - name: Upload verified macOS DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SrunFusion-macos-universal-dmg
+          path: |
+            macos-client/srunfusion/dist/SrunFusion_1.0.0_macos_universal.dmg
+            macos-client/srunfusion/dist/SrunFusion_1.0.0_macos_universal.dmg.sha256
+          if-no-files-found: error
