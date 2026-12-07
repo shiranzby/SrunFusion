@@ -119,6 +119,19 @@ def _prefix(value, mask=None):
     return str(network) if network.prefixlen <= 64 else None
 
 
+def _uci_option(export, section, option):
+    """Capture the option type so an original UCI list can be restored."""
+    values, is_list, current_section = [], False, None
+    for line in export.splitlines():
+        parts = shlex.split(line)
+        if parts and parts[0] == "config":
+            current_section = parts[2] if len(parts) > 2 else None
+        elif current_section == section and len(parts) >= 3 and parts[1] == option:
+            is_list = parts[0] == "list"
+            values.append(parts[2])
+    return {"values": values, "list": is_list} if values else None
+
+
 class IPv6Manager:
     def __init__(self, config=None, runtime_dir="/var/run/srunfusion", runner=None):
         config = config or {}
@@ -442,53 +455,57 @@ class IPv6Manager:
         value = _text(result).strip()
         return value if value else None
 
-    def _uci_snapshot(self, key):
-        """Capture the option type so an original UCI list can be restored."""
-        package, section, option = key.split(".", 2)
-        result = self._invoke(["uci", "-q", "export", package])
-        values, is_list, current_section = [], False, None
-        for line in _text(result).splitlines() if not _exit(result) else []:
-            parts = shlex.split(line)
-            if parts and parts[0] == "config":
-                current_section = parts[2] if len(parts) > 2 else None
-            elif current_section == section and len(parts) >= 3 and parts[1] == option:
-                is_list = parts[0] == "list"
-                values.append(parts[2])
-        return {"values": values, "list": is_list} if values else None
-
     def _uci_restore(self, key, old):
+        """Restore a UCI key; returns (ok, deleted_partial)."""
         if old is None:
-            self._invoke(["uci", "delete", key])
-        elif isinstance(old, dict):
-            self._invoke(["uci", "delete", key])
-            values = old.get("values", [])
-            for value in values:
-                self._invoke(["uci", "add_list" if old.get("list") else "set", key + "=" + value])
-        else:  # Compatibility with an earlier scalar journal.
-            self._invoke(["uci", "set", key + "=" + old])
+            return _exit(self._invoke(["uci", "delete", key])) == 0, False
+        if isinstance(old, dict):
+            if _exit(self._invoke(["uci", "delete", key])) != 0:
+                return False, False
+            for value in old.get("values", []):
+                cmd = ["uci", "add_list" if old.get("list") else "set", key + "=" + value]
+                if _exit(self._invoke(cmd)) != 0:
+                    return False, True
+            return True, False
+        return _exit(self._invoke(["uci", "set", key + "=" + old])) == 0, False
+
+    @staticmethod
+    def _mark_restoring(old):
+        if isinstance(old, dict):
+            entry = dict(old)
+            entry["restoring"] = True
+            return entry
+        return {"values": [old], "list": False, "restoring": True}
+
+    @staticmethod
+    def _should_restore_snap(snap, owned, old):
+        if isinstance(old, dict) and old.get("restoring"):
+            target = {"values": list(old.get("values", [])), "list": bool(old.get("list"))}
+            return snap != target
+        return snap is not None and not snap.get("list") and snap.get("values") == [owned]
 
     def _lan_section(self):
         return self.config.get("lan_uci_section") or "lan"
 
-    def _lan_keys(self):
-        section = self._lan_section()
-        return [
-            f"dhcp.{section}.ra",
-            f"dhcp.{section}.dhcpv6",
-            f"dhcp.{section}.ra_management",
-            f"dhcp.{section}.ra_default",
-        ]
+    @staticmethod
+    def _lan_options(has_explicit_dns=False):
+        # odhcpd otherwise advertises the router's own ULA/link-local as IPv6
+        # DNS even when nothing answers DNS on br-lan IPv6.  An explicit
+        # dhcp.<lan>.dns keeps RA RDNSS on for the administrator's servers.
+        options = [("ra", "server"), ("dhcpv6", "server"), ("ra_management", "1"),
+                   ("ra_default", "1"), ("dns_service", "0")]
+        return options if has_explicit_dns else options + [("ra_dns", "0")]
 
-    def _lan_commands(self, prefix=None, include_assign=True):
+    def _lan_keys(self, has_explicit_dns=False):
+        section = self._lan_section()
+        return [f"dhcp.{section}.{option}" for option, _ in self._lan_options(has_explicit_dns)]
+
+    def _lan_commands(self, prefix=None, include_assign=True, has_explicit_dns=False):
         # odhcpd reads the live kernel address added by this service.  Do not
         # replace network.lan.ip6addr (possibly a list), ip6assign or ip6hint.
         section = self._lan_section()
-        commands = [
-            ["uci", "set", f"dhcp.{section}.ra=server"],
-            ["uci", "set", f"dhcp.{section}.dhcpv6=server"],
-            ["uci", "set", f"dhcp.{section}.ra_management=1"],
-            ["uci", "set", f"dhcp.{section}.ra_default=1"],
-        ]
+        commands = [["uci", "set", f"dhcp.{section}.{option}={value}"]
+                    for option, value in self._lan_options(has_explicit_dns)]
         return commands + [["uci", "commit", "dhcp"],
                 ["/etc/init.d/odhcpd", "reload"]] + (
                     [["ubus", "call", "network", "reload"]]
@@ -645,8 +662,6 @@ class IPv6Manager:
                     plan["pd"] = callback_pd
                     plan["pd_prefix"] = callback_pd["prefix"]
                     plan["lan_commands"] = self._pd_commands(callback_pd["prefix"], primary)
-                    if self.config.get("configure_lan"):
-                        plan["lan_config_commands"] = self._lan_commands(callback_pd["prefix"])
             except (OSError, ValueError, IndexError) as error:
                 result["pd_probe_result"] = {"error": type(error).__name__}
         if plan.get("pd"):
@@ -692,32 +707,62 @@ class IPv6Manager:
             })
         result["lan_address_owned"] = lan_address_owned
         skip_next = False
-        if effective_mode == "nat66" and self.config.get("configure_lan"):
-            plan["lan_config_commands"] = self._lan_commands(self.config["ula_prefix"], include_assign=False)
-        if plan.get("lan_config_commands"):
-            journal_path = os.path.join(self.runtime_dir, "lan-journal.json")
-            if os.path.exists(journal_path):
+        if self.config.get("configure_lan"):
+            exported = self._invoke(["uci", "-q", "export", "dhcp"])
+            if _exit(exported) != 0:
+                result["errors"].append({"command": ["uci", "-q", "export", "dhcp"], "output": _text(exported)})
+            else:
+                dhcp = _text(exported)
+                section = self._lan_section()
+                has_explicit_dns = _uci_option(dhcp, section, "dns") is not None
+                plan["lan_config_commands"] = self._lan_commands(has_explicit_dns=has_explicit_dns)
+                journal_path = os.path.join(self.runtime_dir, "lan-journal.json")
                 try:
                     with open(journal_path, encoding="utf-8") as stream:
                         journal = json.load(stream)
                 except (OSError, ValueError):
-                    journal = {key: self._uci_snapshot(key) for key in self._lan_keys()}
-            else:
-                journal = {key: self._uci_snapshot(key) for key in self._lan_keys()}
-            result["lan_journal"] = journal
-            os.makedirs(self.runtime_dir, mode=0o700, exist_ok=True)
-            _atomic_write_json(journal_path, journal)
-            if self._last_lan_applied != plan["lan_config_commands"]:
-                lan_failed = False
-                for command in plan["lan_config_commands"]:
-                    current = self._invoke(command)
-                    if _exit(current):
-                        lan_failed = True
-                        result["errors"].append({"command": command, "output": _text(current)})
+                    journal = {}
+                active_keys = set(self._lan_keys(has_explicit_dns))
+                section_prefix = f"dhcp.{section}."
+                all_owned = dict(self._lan_options(False))
+                dropped_keys = [
+                    key for key in list(journal)
+                    if key not in active_keys and key.startswith(section_prefix) and key[len(section_prefix):] in all_owned
+                ]
+                restored_any = False
+                for key in dropped_keys:
+                    option = key[len(section_prefix):]
+                    current = _uci_option(dhcp, section, option)
+                    owned = all_owned[option]
+                    if self._should_restore_snap(current, owned, journal[key]):
+                        ok, partial = self._uci_restore(key, journal[key])
+                        if ok:
+                            journal.pop(key, None)
+                            restored_any = True
+                        else:
+                            if partial:
+                                journal[key] = self._mark_restoring(journal[key])
+                            result["errors"].append({"command": ["uci", "restore", key], "output": "restore failed"})
                     else:
-                        result["executed"].append(command)
-                if not lan_failed:
-                    self._last_lan_applied = [list(cmd) for cmd in plan["lan_config_commands"]]
+                        journal.pop(key, None)
+                # An older journal lacks options added since; snapshot only those.
+                for key in self._lan_keys(has_explicit_dns):
+                    if key not in journal:
+                        journal[key] = _uci_option(dhcp, section, key.rsplit(".", 1)[-1])
+                result["lan_journal"] = journal
+                os.makedirs(self.runtime_dir, mode=0o700, exist_ok=True)
+                _atomic_write_json(journal_path, journal)
+                if restored_any or self._last_lan_applied != plan["lan_config_commands"]:
+                    lan_failed = False
+                    for command in plan["lan_config_commands"]:
+                        current = self._invoke(command)
+                        if _exit(current):
+                            lan_failed = True
+                            result["errors"].append({"command": command, "output": _text(current)})
+                        else:
+                            result["executed"].append(command)
+                    if not lan_failed:
+                        self._last_lan_applied = [list(cmd) for cmd in plan["lan_config_commands"]]
         for command in commands:
             if skip_next:
                 skip_next = False
@@ -783,26 +828,52 @@ class IPv6Manager:
             try:
                 with open(journal_path, encoding="utf-8") as stream:
                     journal = json.load(stream)
-                owned_values = {}
-                for command in plan.get("lan_config_commands", []) or []:
-                    if len(command) == 3 and command[:2] == ["uci", "set"] and "=" in command[2]:
-                        key, value = command[2].split("=", 1)
-                        owned_values[key] = value
-                for key, old in journal.items():
-                    current = self._uci_value(key)
-                    owned = owned_values.get(key)
-                    if owned is None:
-                        option = key.rsplit(".", 1)[-1]
-                        owned = "64" if option == "ip6assign" else ("server" if option in {"ra", "dhcpv6", "ndp"} else ("1" if option in {"ra_management", "ra_default"} else None))
-                    if current != owned:
-                        continue
-                    self._uci_restore(key, old)
-                self._invoke(["uci", "commit", "network"])
-                self._invoke(["uci", "commit", "dhcp"])
-                self._invoke(["/etc/init.d/odhcpd", "reload"])
-                if self.config.get("lan_notify") == "ubus_reload":
-                    self._invoke(["ubus", "call", "network", "reload"])
-                os.unlink(journal_path)
+                exported = self._invoke(["uci", "-q", "export", "dhcp"])
+                if _exit(exported) != 0:
+                    result["errors"].append({"command": ["uci", "-q", "export", "dhcp"], "output": _text(exported)})
+                else:
+                    dhcp = _text(exported)
+                    owned_values = {}
+                    for command in plan.get("lan_config_commands", []) or []:
+                        if len(command) == 3 and command[:2] == ["uci", "set"] and "=" in command[2]:
+                            key, value = command[2].split("=", 1)
+                            owned_values[key] = value
+                    lan_errors = False
+                    remaining = {}
+                    has_network_keys = any(key.startswith("network.") for key in journal)
+                    for key, old in journal.items():
+                        owned = owned_values.get(key)
+                        if owned is None:
+                            option = key.rsplit(".", 1)[-1]
+                            owned = {"ip6assign": "64", "ndp": "server", **dict(self._lan_options())}.get(option)
+                        if key.startswith("dhcp.") and dhcp.strip():
+                            _, sec, opt = key.split(".", 2)
+                            snap = _uci_option(dhcp, sec, opt)
+                            should_restore = self._should_restore_snap(snap, owned, old)
+                        else:
+                            current = self._uci_value(key)
+                            should_restore = (isinstance(old, dict) and old.get("restoring")) or current == owned
+                        if not should_restore:
+                            continue
+                        ok, partial = self._uci_restore(key, old)
+                        if not ok:
+                            lan_errors = True
+                            remaining[key] = self._mark_restoring(old) if partial else old
+                            result["errors"].append({"command": ["uci", "restore", key], "output": "restore failed"})
+                    if has_network_keys:
+                        self._invoke(["uci", "commit", "network"])
+                    commit_commands = [["uci", "commit", "dhcp"], ["/etc/init.d/odhcpd", "reload"]]
+                    if self.config.get("lan_notify") == "ubus_reload":
+                        commit_commands.append(["ubus", "call", "network", "reload"])
+                    for command in commit_commands:
+                        step = self._invoke(command)
+                        if _exit(step) != 0:
+                            lan_errors = True
+                            result["errors"].append({"command": command, "output": _text(step)})
+                    if lan_errors:
+                        _atomic_write_json(journal_path, remaining or journal)
+                    else:
+                        os.unlink(journal_path)
             except (OSError, ValueError):
                 pass
         address_journal = os.path.join(self.runtime_dir, "ipv6-journal.json")

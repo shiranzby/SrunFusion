@@ -24,6 +24,271 @@ class Runner:
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
 
+class UciRunner(Runner):
+    """Serve the dhcp UCI package from values; *.dns keys render as lists."""
+
+    def __init__(self, values):
+        super().__init__()
+        self.values = dict(values)
+
+    def __call__(self, command, **kwargs):
+        self.commands.append(command)
+        if command == ["uci", "-q", "export", "dhcp"]:
+            sections = {}
+            for key, value in self.values.items():
+                parts = key.split(".", 2)
+                if len(parts) != 3 or parts[0] != "dhcp":
+                    continue
+                kind = "list" if parts[2] == "dns" else "option"
+                sections.setdefault(parts[1], []).append("\t%s %s '%s'" % (kind, parts[2], value))
+            lines = ["package dhcp"]
+            for section, entries in sections.items():
+                lines.extend(["", "config dhcp '%s'" % section] + entries)
+            return SimpleNamespace(returncode=0, stdout="\n".join(lines) + "\n", stderr="")
+        if command[:3] == ["uci", "-q", "get"]:
+            if command[3] in self.values:
+                return SimpleNamespace(returncode=0, stdout=self.values[command[3]] + "\n", stderr="")
+            return SimpleNamespace(returncode=1, stdout="", stderr="uci: Entry not found")
+        if command[:2] in (["uci", "set"], ["uci", "add_list"]):
+            key, value = command[2].split("=", 1)
+            self.values[key] = value
+        elif command[:2] == ["uci", "delete"]:
+            self.values.pop(command[2], None)
+        elif command[:3] == ["ubus", "call", "network.interface"]:
+            return SimpleNamespace(returncode=0, stdout=json.dumps({"interface": []}), stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+
+def nat66_lan_manager(runtime, runner, **ipv6_extra):
+    ipv6_cfg = {"mode": "nat66", "configure_lan": True}
+    ipv6_cfg.update(ipv6_extra)
+    manager = IPv6Manager({"ipv6": ipv6_cfg}, runtime, runner)
+    manager.ensure_upstream = lambda _: {"pid": 1, "state_file": "unused"}
+    return manager
+
+
+class LanDnsGuardTests(unittest.TestCase):
+    session = [{"id": "a", "interface": "ppp10", "up": True}]
+
+    def test_default_lan_stops_router_dns_and_cleanup_restores_it(self):
+        runner = UciRunner({"dhcp.lan.ra": "relay"})
+        with tempfile.TemporaryDirectory() as runtime:
+            manager = nat66_lan_manager(runtime, runner)
+            manager.apply(self.session)
+            self.assertEqual(runner.values["dhcp.lan.ra"], "server")
+            self.assertEqual(runner.values["dhcp.lan.dns_service"], "0")
+            self.assertEqual(runner.values["dhcp.lan.ra_dns"], "0")
+            runner.values["dhcp.lan.dns_service"] = "1"
+            manager.cleanup()
+        self.assertEqual(runner.values, {"dhcp.lan.ra": "relay", "dhcp.lan.dns_service": "1"})
+
+    def test_cold_restart_cleanup_without_plan_restores_dns_options(self):
+        runner = UciRunner({})
+        with tempfile.TemporaryDirectory() as runtime:
+            nat66_lan_manager(runtime, runner).apply(self.session)
+            self.assertEqual(runner.values["dhcp.lan.ra_dns"], "0")
+            os.unlink(os.path.join(runtime, "ipv6-plan.json"))
+            nat66_lan_manager(runtime, runner).cleanup()
+        self.assertEqual(runner.values, {})
+
+    def test_explicit_lan_dns_keeps_ra_dns_and_disables_auto_dns(self):
+        runner = UciRunner({"dhcp.lan.dns": "fd00::53"})
+        with tempfile.TemporaryDirectory() as runtime:
+            manager = nat66_lan_manager(runtime, runner)
+            manager.apply(self.session)
+            self.assertEqual(runner.values["dhcp.lan.dns_service"], "0")
+            self.assertNotIn("dhcp.lan.ra_dns", runner.values)
+            manager.cleanup()
+        self.assertEqual(runner.values, {"dhcp.lan.dns": "fd00::53"})
+
+    def test_legacy_lan_journal_is_backfilled_with_dns_options(self):
+        legacy = {"dhcp.lan.ra": "server", "dhcp.lan.dhcpv6": "server",
+                  "dhcp.lan.ra_management": "1", "dhcp.lan.ra_default": "1"}
+        runner = UciRunner(legacy)
+        with tempfile.TemporaryDirectory() as runtime:
+            with open(os.path.join(runtime, "lan-journal.json"), "w", encoding="utf-8") as stream:
+                json.dump({key: None for key in legacy}, stream)
+            manager = nat66_lan_manager(runtime, runner)
+            manager.apply(self.session)
+            self.assertEqual(runner.values["dhcp.lan.dns_service"], "0")
+            self.assertEqual(runner.values["dhcp.lan.ra_dns"], "0")
+            with open(os.path.join(runtime, "lan-journal.json"), encoding="utf-8") as stream:
+                journal = json.load(stream)
+            self.assertIsNone(journal["dhcp.lan.dns_service"])
+            self.assertIsNone(journal["dhcp.lan.ra_dns"])
+            manager.cleanup()
+        self.assertEqual(runner.values, {})
+
+    def test_plan_lists_dns_guard_without_reading_uci(self):
+        dump = {"interface": [{"interface": "ppp0", "ipv6-prefix": [{"address": "2001:db8:300::", "mask": 56}]}]}
+        runner = Runner([dump])
+        manager = IPv6Manager({"ipv6": {"mode": "pd", "configure_lan": True}}, "/tmp/srunfusion-test", runner)
+        plan = manager.plan([{"id": "p", "interface": "ppp0"}])
+        self.assertIn(["uci", "set", "dhcp.lan.dns_service=0"], plan["lan_config_commands"])
+        self.assertIn(["uci", "set", "dhcp.lan.ra_dns=0"], plan["lan_config_commands"])
+        self.assertFalse(any(command[0] == "uci" for command in runner.commands))
+
+    def test_dynamic_explicit_dns_transitions_reconcile_ra_dns(self):
+        runner = UciRunner({})
+        with tempfile.TemporaryDirectory() as runtime:
+            manager = nat66_lan_manager(runtime, runner)
+            manager.apply(self.session)
+            self.assertEqual(runner.values["dhcp.lan.dns_service"], "0")
+            self.assertEqual(runner.values["dhcp.lan.ra_dns"], "0")
+            # Adding explicit DNS restores ra_dns so custom servers advertise in RA.
+            runner.values["dhcp.lan.dns"] = "fd00::53"
+            manager.apply(self.session)
+            self.assertEqual(runner.values["dhcp.lan.dns_service"], "0")
+            self.assertNotIn("dhcp.lan.ra_dns", runner.values)
+            # Removing explicit DNS re-applies ra_dns=0 and records it for cleanup.
+            del runner.values["dhcp.lan.dns"]
+            manager.apply(self.session)
+            self.assertEqual(runner.values["dhcp.lan.dns_service"], "0")
+            self.assertEqual(runner.values["dhcp.lan.ra_dns"], "0")
+            manager.cleanup()
+        self.assertEqual(runner.values, {})
+
+    def test_non_default_lan_uci_section_leaves_lan_untouched(self):
+        runner = UciRunner({"dhcp.lan.ra": "relay", "dhcp.guest.ra": "disabled"})
+        with tempfile.TemporaryDirectory() as runtime:
+            manager = nat66_lan_manager(runtime, runner, lan_uci_section="guest")
+            manager.apply(self.session)
+            self.assertEqual(runner.values["dhcp.lan.ra"], "relay")
+            self.assertNotIn("dhcp.lan.dns_service", runner.values)
+            self.assertEqual(runner.values["dhcp.guest.ra"], "server")
+            self.assertEqual(runner.values["dhcp.guest.dns_service"], "0")
+            self.assertEqual(runner.values["dhcp.guest.ra_dns"], "0")
+            manager.cleanup()
+        self.assertEqual(runner.values, {"dhcp.lan.ra": "relay", "dhcp.guest.ra": "disabled"})
+
+    def test_failed_dhcp_export_preserves_explicit_dns_and_reports_partial(self):
+        class FailingExportRunner(UciRunner):
+            def __call__(self, command, **kwargs):
+                if command == ["uci", "-q", "export", "dhcp"]:
+                    self.commands.append(command)
+                    return SimpleNamespace(returncode=1, stdout="", stderr="uci: I/O error")
+                return super().__call__(command, **kwargs)
+        runner = FailingExportRunner({"dhcp.lan.dns": "fd00::53", "dhcp.lan.ra_dns": "1"})
+        with tempfile.TemporaryDirectory() as runtime:
+            manager = nat66_lan_manager(runtime, runner)
+            result = manager.apply(self.session)
+        self.assertEqual(result["state"], "partial")
+        self.assertEqual(runner.values, {"dhcp.lan.dns": "fd00::53", "dhcp.lan.ra_dns": "1"})
+
+    def test_failed_ra_dns_restore_keeps_journal_entry_for_retry(self):
+        class FlakyDeleteRunner(UciRunner):
+            def __init__(self, values):
+                super().__init__(values)
+                self.fail_delete = False
+
+            def __call__(self, command, **kwargs):
+                if self.fail_delete and command == ["uci", "delete", "dhcp.lan.ra_dns"]:
+                    self.commands.append(command)
+                    return SimpleNamespace(returncode=1, stdout="", stderr="uci: lock failed")
+                return super().__call__(command, **kwargs)
+        runner = FlakyDeleteRunner({})
+        with tempfile.TemporaryDirectory() as runtime:
+            manager = nat66_lan_manager(runtime, runner)
+            manager.apply(self.session)
+            runner.values["dhcp.lan.dns"] = "fd00::53"
+            runner.fail_delete = True
+            failed = manager.apply(self.session)
+            self.assertEqual(failed["state"], "partial")
+            self.assertEqual(runner.values["dhcp.lan.ra_dns"], "0")
+            with open(os.path.join(runtime, "lan-journal.json"), encoding="utf-8") as stream:
+                self.assertIn("dhcp.lan.ra_dns", json.load(stream))
+            runner.fail_delete = False
+            retried = manager.apply(self.session)
+            self.assertEqual(retried["state"], "applied")
+            self.assertNotIn("dhcp.lan.ra_dns", runner.values)
+            with open(os.path.join(runtime, "lan-journal.json"), encoding="utf-8") as stream:
+                self.assertNotIn("dhcp.lan.ra_dns", json.load(stream))
+
+    def test_cleanup_restore_and_reload_failures_preserve_journal_for_retry(self):
+        class FlakyCleanupRunner(UciRunner):
+            def __init__(self, values):
+                super().__init__(values)
+                self.fail_cmd = None
+
+            def __call__(self, command, **kwargs):
+                if self.fail_cmd and command == self.fail_cmd:
+                    self.commands.append(command)
+                    return SimpleNamespace(returncode=1, stdout="", stderr="simulated failure")
+                return super().__call__(command, **kwargs)
+        runner = FlakyCleanupRunner({})
+        with tempfile.TemporaryDirectory() as runtime:
+            manager = nat66_lan_manager(runtime, runner)
+            manager.apply(self.session)
+            journal_path = os.path.join(runtime, "lan-journal.json")
+            runner.fail_cmd = ["uci", "delete", "dhcp.lan.dns_service"]
+            failed = manager.cleanup()
+            self.assertTrue(failed["errors"])
+            self.assertTrue(os.path.exists(journal_path))
+            self.assertEqual(runner.values.get("dhcp.lan.dns_service"), "0")
+            runner.fail_cmd = ["/etc/init.d/odhcpd", "reload"]
+            reload_failed = manager.cleanup()
+            self.assertTrue(reload_failed["errors"])
+            self.assertTrue(os.path.exists(journal_path))
+            runner.fail_cmd = None
+            retried = manager.cleanup()
+            self.assertEqual(retried["errors"], [])
+            self.assertFalse(os.path.exists(journal_path))
+        self.assertEqual(runner.values, {})
+
+    def test_cleanup_partial_list_restore_completes_on_retry(self):
+        class PartialListRunner(Runner):
+            def __init__(self):
+                super().__init__()
+                self.lists = {"dhcp.lan.ra_dns": ["fd00::1", "fd00::2"]}
+                self.scalars = {}
+                self.fail_second = True
+                self.add_calls = 0
+
+            def __call__(self, command, **kwargs):
+                self.commands.append(command)
+                if command == ["uci", "-q", "export", "dhcp"]:
+                    lines = ["package dhcp", "", "config dhcp 'lan'"]
+                    for key, vals in self.lists.items():
+                        opt = key.split(".", 2)[2]
+                        for val in vals:
+                            lines.append("\tlist %s '%s'" % (opt, val))
+                    for key, val in self.scalars.items():
+                        lines.append("\toption %s '%s'" % (key.split(".", 2)[2], val))
+                    return SimpleNamespace(returncode=0, stdout="\n".join(lines) + "\n", stderr="")
+                if command[:2] == ["uci", "set"]:
+                    key, val = command[2].split("=", 1)
+                    self.lists.pop(key, None)
+                    self.scalars[key] = val
+                elif command[:2] == ["uci", "add_list"]:
+                    key, val = command[2].split("=", 1)
+                    if key == "dhcp.lan.ra_dns":
+                        self.add_calls += 1
+                        if self.fail_second and self.add_calls == 2:
+                            return SimpleNamespace(returncode=1, stdout="", stderr="uci: write failed")
+                    self.scalars.pop(key, None)
+                    self.lists.setdefault(key, []).append(val)
+                elif command[:2] == ["uci", "delete"]:
+                    self.scalars.pop(command[2], None)
+                    self.lists.pop(command[2], None)
+                elif command[:3] == ["ubus", "call", "network.interface"]:
+                    return SimpleNamespace(returncode=0, stdout=json.dumps({"interface": []}), stderr="")
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        runner = PartialListRunner()
+        with tempfile.TemporaryDirectory() as runtime:
+            nat66_lan_manager(runtime, runner).apply(self.session)
+            self.assertEqual(runner.scalars["dhcp.lan.ra_dns"], "0")
+            failed = nat66_lan_manager(runtime, runner).cleanup()
+            self.assertTrue(failed["errors"])
+            self.assertEqual(runner.lists.get("dhcp.lan.ra_dns"), ["fd00::1"])
+            self.assertTrue(os.path.exists(os.path.join(runtime, "lan-journal.json")))
+            runner.fail_second = False
+            retried = nat66_lan_manager(runtime, runner).cleanup()
+            self.assertEqual(retried["errors"], [])
+            self.assertFalse(os.path.exists(os.path.join(runtime, "lan-journal.json")))
+        self.assertEqual(runner.lists.get("dhcp.lan.ra_dns"), ["fd00::1", "fd00::2"])
+
+
 class IPv6ManagerTests(unittest.TestCase):
     def test_missing_ipv6_settings_default_to_pd_first_with_nat66_fallback(self):
         runner = Runner([{"interface": []}])

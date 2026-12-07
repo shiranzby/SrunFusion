@@ -38,14 +38,15 @@ type uciValue struct {
 	List   bool     `json:"list"`
 }
 type ipv6Journal struct {
-	Mode      string               `json:"mode"`
-	Prefix    string               `json:"prefix"`
-	Interface string               `json:"interface"`
-	LAN       string               `json:"lan"`
-	Signature string               `json:"signature"`
-	LANOld    map[string]*uciValue `json:"lan_old,omitempty"`
-	LANOwned  map[string]string    `json:"lan_owned,omitempty"`
-	Applied   bool                 `json:"applied"`
+	Mode         string               `json:"mode"`
+	Prefix       string               `json:"prefix"`
+	Interface    string               `json:"interface"`
+	LAN          string               `json:"lan"`
+	Signature    string               `json:"signature"`
+	LANOld       map[string]*uciValue `json:"lan_old,omitempty"`
+	LANOwned     map[string]string    `json:"lan_owned,omitempty"`
+	LANRestoring map[string]bool      `json:"lan_restoring,omitempty"`
+	Applied      bool                 `json:"applied"`
 }
 type IPv6Manager struct {
 	Config     *Config
@@ -567,7 +568,61 @@ func uciSnapshot(raw, section, option string) *uciValue {
 	}
 	return value
 }
-func (v *IPv6Manager) configureRA() error {
+
+// lanRAOptions lists the dhcp.<lan> options SrunFusion owns. odhcpd otherwise
+// advertises the router's own ULA/link-local as IPv6 DNS even when nothing
+// answers DNS on br-lan IPv6; an explicit dhcp.<lan>.dns keeps RA RDNSS on.
+func lanRAOptions(hasExplicitDNS bool) [][2]string {
+	pairs := [][2]string{{"ra", "server"}, {"dhcpv6", "server"}, {"ra_management", "1"}, {"ra_default", "1"}, {"dns_service", "0"}}
+	if !hasExplicitDNS {
+		pairs = append(pairs, [2]string{"ra_dns", "0"})
+	}
+	return pairs
+}
+func uciMatchesValue(current, target *uciValue) bool {
+	if current == nil || target == nil {
+		return current == target
+	}
+	if current.List != target.List || len(current.Values) != len(target.Values) {
+		return false
+	}
+	for i := range current.Values {
+		if current.Values[i] != target.Values[i] {
+			return false
+		}
+	}
+	return true
+}
+func (v *IPv6Manager) applyUCIRestore(key string, old *uciValue) error {
+	if _, e := Run("uci", "-q", "delete", key); e != nil {
+		return e
+	}
+	if old != nil && len(old.Values) > 0 {
+		for _, value := range old.Values {
+			action := "set"
+			if old.List {
+				action = "add_list"
+			}
+			if _, e := Run("uci", action, key+"="+value); e != nil {
+				if v.Journal.LANRestoring == nil {
+					v.Journal.LANRestoring = map[string]bool{}
+				}
+				v.Journal.LANRestoring[key] = true
+				_ = WriteJSON(filepath.Join(v.Runtime, "ipv6-plan.json"), v.Journal)
+				return e
+			}
+		}
+	}
+	delete(v.Journal.LANRestoring, key)
+	return nil
+}
+func (v *IPv6Manager) shouldRestoreUCI(key string, current *uciValue, owned string, old *uciValue) bool {
+	if v.Journal.LANRestoring[key] {
+		return !uciMatchesValue(current, old)
+	}
+	return current != nil && !current.List && len(current.Values) == 1 && current.Values[0] == owned
+}
+func (v *IPv6Manager) configureRA(reconcileOnly bool) error {
 	section := text(v.Config.IPv6, "lan_uci_section", "lan")
 	if !regexp.MustCompile(`^[A-Za-z0-9_]+$`).MatchString(section) {
 		return errors.New("invalid LAN UCI section")
@@ -582,7 +637,46 @@ func (v *IPv6Manager) configureRA() error {
 	if v.Journal.LANOwned == nil {
 		v.Journal.LANOwned = map[string]string{}
 	}
-	for _, pair := range [][2]string{{"ra", "server"}, {"dhcpv6", "server"}, {"ra_management", "1"}, {"ra_default", "1"}} {
+	pairs := lanRAOptions(uciSnapshot(raw, section, "dns") != nil)
+	want := make(map[string]string, len(pairs))
+	for _, pair := range pairs {
+		want["dhcp."+section+"."+pair[0]] = pair[1]
+	}
+	var stale []string
+	for key := range v.Journal.LANOwned {
+		if _, ok := want[key]; !ok {
+			stale = append(stale, key)
+		}
+	}
+	var toSet [][2]string
+	if reconcileOnly {
+		for _, pair := range pairs {
+			key := "dhcp." + section + "." + pair[0]
+			if v.Journal.LANOwned[key] != pair[1] {
+				toSet = append(toSet, pair)
+			}
+		}
+		if len(stale) == 0 && len(toSet) == 0 {
+			return nil
+		}
+	} else {
+		toSet = pairs
+	}
+	for _, key := range stale {
+		parts := strings.SplitN(key, ".", 3)
+		if len(parts) == 3 && parts[0] == "dhcp" {
+			current := uciSnapshot(raw, parts[1], parts[2])
+			if v.shouldRestoreUCI(key, current, v.Journal.LANOwned[key], v.Journal.LANOld[key]) {
+				if e = v.applyUCIRestore(key, v.Journal.LANOld[key]); e != nil {
+					return e
+				}
+			}
+		}
+		delete(v.Journal.LANOld, key)
+		delete(v.Journal.LANOwned, key)
+		delete(v.Journal.LANRestoring, key)
+	}
+	for _, pair := range toSet {
 		key := "dhcp." + section + "." + pair[0]
 		if _, ok := v.Journal.LANOld[key]; !ok {
 			v.Journal.LANOld[key] = uciSnapshot(raw, section, pair[0])
@@ -592,8 +686,8 @@ func (v *IPv6Manager) configureRA() error {
 	if e = WriteJSON(filepath.Join(v.Runtime, "ipv6-plan.json"), v.Journal); e != nil {
 		return e
 	}
-	for key, value := range v.Journal.LANOwned {
-		if _, e = Run("uci", "set", key+"="+value); e != nil {
+	for _, pair := range toSet {
+		if _, e = Run("uci", "set", "dhcp."+section+"."+pair[0]+"="+pair[1]); e != nil {
 			return e
 		}
 	}
@@ -612,25 +706,21 @@ func (v *IPv6Manager) restoreRA() error {
 	if len(v.Journal.LANOld) == 0 {
 		return nil
 	}
+	raw, e := Run("uci", "-q", "export", "dhcp")
+	if e != nil {
+		return e
+	}
 	for key, old := range v.Journal.LANOld {
-		current, e := Run("uci", "-q", "get", key)
-		if e != nil && old == nil {
+		parts := strings.SplitN(key, ".", 3)
+		if len(parts) != 3 || parts[0] != "dhcp" {
 			continue
 		}
-		if strings.TrimSpace(current) != v.Journal.LANOwned[key] {
+		current := uciSnapshot(raw, parts[1], parts[2])
+		if !v.shouldRestoreUCI(key, current, v.Journal.LANOwned[key], old) {
 			continue
 		}
-		_, _ = Run("uci", "-q", "delete", key)
-		if old != nil {
-			for _, value := range old.Values {
-				action := "set"
-				if old.List {
-					action = "add_list"
-				}
-				if _, e = Run("uci", action, key+"="+value); e != nil {
-					return e
-				}
-			}
+		if e = v.applyUCIRestore(key, old); e != nil {
+			return e
 		}
 	}
 	if _, e := Run("uci", "commit", "dhcp"); e != nil {
@@ -759,12 +849,17 @@ func (v *IPv6Manager) Apply(sessions []Session) (M, error) {
 		return nil, e
 	}
 	ifindex, _ := os.ReadFile(filepath.Join("/sys/class/net", s.Interface, "ifindex"))
-	signature := fmt.Sprint(effective, "|", prefix, "|", s.Interface, "|", s.PID, "|", strings.TrimSpace(string(ifindex)), "|", backend, "|", macs, "|", boolean(v.Config.IPv6, "configure_lan", false))
+	signature := fmt.Sprint(effective, "|", prefix, "|", s.Interface, "|", s.PID, "|", strings.TrimSpace(string(ifindex)), "|", backend, "|", macs, "|", boolean(v.Config.IPv6, "configure_lan", false), "|", text(v.Config.IPv6, "lan_uci_section", "lan"), "|no_auto_ip6_dns")
 	plan["prefix"] = prefix.String()
 	plan["devices"], _ = v.allowedDevices()
 	plan["backend"] = backend
 	if v.Journal.Applied && v.Journal.Signature == signature {
-		plan["lan_ra_configured"] = boolean(v.Config.IPv6, "configure_lan", false)
+		if boolean(v.Config.IPv6, "configure_lan", false) {
+			if e = v.configureRA(true); e != nil {
+				return nil, e
+			}
+			plan["lan_ra_configured"] = true
+		}
 		return M{"state": "applied", "plan": plan}, nil
 	}
 	if len(v.Owner.Log.Resources) > 0 || v.Journal.Signature != "" {
@@ -798,7 +893,7 @@ func (v *IPv6Manager) Apply(sessions []Session) (M, error) {
 		return nil, e
 	}
 	if boolean(v.Config.IPv6, "configure_lan", false) {
-		if e = v.configureRA(); e != nil {
+		if e = v.configureRA(false); e != nil {
 			return nil, e
 		}
 		plan["lan_ra_configured"] = true
@@ -921,7 +1016,7 @@ func NativeIPv6Plan(c *Config, sessions []Session) (M, error) {
 	commands := [][]string{{"ip", "-6", "addr", "add", p.Addr().Next().String() + "/64", "dev", lan}, {"ip", "-6", "route", "add", "table", nativeIPv6Table, "default", "dev", s.Interface}, {"ip", "-6", "rule", "add", "priority", nativeIPv6Priority, "from", p.String(), "lookup", nativeIPv6Table}}
 	if boolean(c.IPv6, "configure_lan", false) {
 		section := text(c.IPv6, "lan_uci_section", "lan")
-		for _, pair := range [][2]string{{"ra", "server"}, {"dhcpv6", "server"}, {"ra_management", "1"}, {"ra_default", "1"}} {
+		for _, pair := range lanRAOptions(false) {
 			commands = append(commands, []string{"uci", "set", "dhcp." + section + "." + pair[0] + "=" + pair[1]})
 		}
 		commands = append(commands, []string{"uci", "commit", "dhcp"}, []string{"/etc/init.d/odhcpd", "reload"})

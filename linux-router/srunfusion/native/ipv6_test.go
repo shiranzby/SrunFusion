@@ -2,8 +2,10 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -146,8 +148,8 @@ func TestNativeRARollbackPreservesAdministratorChange(t *testing.T) {
 	v.Journal.LANOwned = map[string]string{"dhcp.lan.ra": "server"}
 	previous := RunCommand
 	RunCommand = func(args []string, input string) (string, error) {
-		if strings.Join(args, " ") == "uci -q get dhcp.lan.ra" {
-			return "hybrid", nil
+		if strings.Join(args, " ") == "uci -q export dhcp" {
+			return "package dhcp\n\nconfig dhcp 'lan'\n\toption ra 'hybrid'\n", nil
 		}
 		return previous(args, input)
 	}
@@ -204,6 +206,350 @@ func TestNativeIPv6PlanIsReadOnlyAndDescribesNAT66(t *testing.T) {
 	}
 	if len(k.Inputs) > 0 {
 		t.Fatal("plan submitted a firewall transaction")
+	}
+}
+
+// fakeUCI serves the dhcp package from values; *.dns keys render as lists.
+func fakeUCI(t *testing.T, values map[string]string) map[string]string {
+	previous := RunCommand
+	RunCommand = func(args []string, input string) (string, error) {
+		if len(args) < 3 || args[0] != "uci" {
+			return previous(args, input)
+		}
+		_, _ = previous(args, input)
+		switch {
+		case strings.Join(args, " ") == "uci -q export dhcp":
+			sections := map[string][]string{}
+			var order []string
+			for key, value := range values {
+				parts := strings.SplitN(key, ".", 3)
+				if len(parts) != 3 || parts[0] != "dhcp" {
+					continue
+				}
+				if _, ok := sections[parts[1]]; !ok {
+					order = append(order, parts[1])
+				}
+				kind := "option"
+				if parts[2] == "dns" {
+					kind = "list"
+				}
+				sections[parts[1]] = append(sections[parts[1]], "\t"+kind+" "+parts[2]+" '"+value+"'\n")
+			}
+			out := "package dhcp\n"
+			for _, section := range order {
+				out += "\nconfig dhcp '" + section + "'\n" + strings.Join(sections[section], "")
+			}
+			return out, nil
+		case args[1] == "set" || args[1] == "add_list":
+			pair := strings.SplitN(args[2], "=", 2)
+			values[pair[0]] = pair[1]
+		case args[1] == "-q" && args[2] == "get":
+			if value, ok := values[args[3]]; ok {
+				return value + "\n", nil
+			}
+			return "", errors.New("uci: Entry not found")
+		case args[1] == "-q" && args[2] == "delete":
+			delete(values, args[3])
+		}
+		return "", nil
+	}
+	t.Cleanup(func() { RunCommand = previous })
+	return values
+}
+func assertUCI(t *testing.T, got map[string]string, want map[string]string) {
+	t.Helper()
+	for key, value := range want {
+		if got[key] != value {
+			t.Fatalf("%s = %q, want %q; uci %v", key, got[key], value, got)
+		}
+	}
+}
+func TestNativeLANRAStopsAutomaticRouterDNSAndRestoresIt(t *testing.T) {
+	v, _ := ipv6Fixture(t)
+	v.Config.IPv6["configure_lan"] = true
+	uci := fakeUCI(t, map[string]string{"dhcp.lan.ra": "hybrid"})
+	s := netSessions()[0]
+	s.IPv6 = "2409:100::1"
+	if state, e := v.Apply([]Session{s}); e != nil || state["state"] != "applied" {
+		t.Fatal(state, e)
+	}
+	assertUCI(t, uci, map[string]string{"dhcp.lan.ra": "server", "dhcp.lan.dhcpv6": "server", "dhcp.lan.dns_service": "0", "dhcp.lan.ra_dns": "0"})
+	uci["dhcp.lan.dns_service"] = "1"
+	if e := v.Cleanup(); e != nil {
+		t.Fatal(e)
+	}
+	if want := map[string]string{"dhcp.lan.ra": "hybrid", "dhcp.lan.dns_service": "1"}; !reflect.DeepEqual(uci, want) {
+		t.Fatal("cleanup did not CAS-restore LAN DNS options", uci)
+	}
+}
+func TestNativeLANRAKeepsExplicitDNSAdvertised(t *testing.T) {
+	v, _ := ipv6Fixture(t)
+	v.Config.IPv6["configure_lan"] = true
+	uci := fakeUCI(t, map[string]string{"dhcp.lan.dns": "fd00::53", "dhcp.lan.ra_dns": "1"})
+	s := netSessions()[0]
+	s.IPv6 = "2409:100::1"
+	if state, e := v.Apply([]Session{s}); e != nil || state["state"] != "applied" {
+		t.Fatal(state, e)
+	}
+	assertUCI(t, uci, map[string]string{"dhcp.lan.dns_service": "0", "dhcp.lan.ra_dns": "1", "dhcp.lan.dns": "fd00::53"})
+	if e := v.Cleanup(); e != nil {
+		t.Fatal(e)
+	}
+	if want := map[string]string{"dhcp.lan.dns": "fd00::53", "dhcp.lan.ra_dns": "1"}; !reflect.DeepEqual(uci, want) {
+		t.Fatal("cleanup changed administrator DNS options", uci)
+	}
+}
+func TestNativeLANRAUpgradeFromLegacyPlanAppliesDNSGuard(t *testing.T) {
+	v, _ := ipv6Fixture(t)
+	v.Config.IPv6["configure_lan"] = true
+	legacy := map[string]string{"dhcp.lan.ra": "server", "dhcp.lan.dhcpv6": "server", "dhcp.lan.ra_management": "1", "dhcp.lan.ra_default": "1"}
+	uci := fakeUCI(t, map[string]string{})
+	old := map[string]*uciValue{}
+	for key, value := range legacy {
+		uci[key] = value
+		old[key] = nil
+	}
+	// The v1.0.0 signature had no LAN section or DNS guard component.
+	signature := fmt.Sprint("nat66", "|", "fd71:7171:1::/64", "|", "ppp10", "|", 0, "|", "", "|", "iptables", "|", []string{"46:c2:ba:55:bf:f5"}, "|", true)
+	journal := ipv6Journal{Mode: "nat66", Prefix: "fd71:7171:1::/64", Interface: "ppp10", LAN: "br-lan", Signature: signature, LANOld: old, LANOwned: legacy, Applied: true}
+	if e := WriteJSON(filepath.Join(v.Runtime, "ipv6-plan.json"), journal); e != nil {
+		t.Fatal(e)
+	}
+	upgraded := NewIPv6Manager(v.Config, v.Runtime)
+	upgraded.Spawn = v.Spawn
+	s := netSessions()[0]
+	s.IPv6 = "2409:100::1"
+	if state, e := upgraded.Apply([]Session{s}); e != nil || state["state"] != "applied" {
+		t.Fatal(state, e)
+	}
+	assertUCI(t, uci, map[string]string{"dhcp.lan.ra": "server", "dhcp.lan.dns_service": "0", "dhcp.lan.ra_dns": "0"})
+	if e := upgraded.Cleanup(); e != nil {
+		t.Fatal(e)
+	}
+	if len(uci) != 0 {
+		t.Fatal("cleanup left owned LAN options", uci)
+	}
+}
+func TestNativeIPv6PlanDescribesLANDNSGuardWithoutUCICalls(t *testing.T) {
+	v, k := ipv6Fixture(t)
+	v.Config.IPv6["configure_lan"] = true
+	s := netSessions()[0]
+	s.IPv6 = "2409:100::1"
+	plan, e := NativeIPv6Plan(v.Config, []Session{s})
+	if e != nil {
+		t.Fatal(e)
+	}
+	commands := map[string]bool{}
+	for _, args := range plan["commands"].([][]string) {
+		commands[strings.Join(args, " ")] = true
+	}
+	for _, want := range []string{"uci set dhcp.lan.ra=server", "uci set dhcp.lan.dns_service=0", "uci set dhcp.lan.ra_dns=0"} {
+		if !commands[want] {
+			t.Fatal("plan misses", want, plan["commands"])
+		}
+	}
+	for _, args := range k.Calls {
+		if args[0] == "uci" {
+			t.Fatal("plan touched UCI", args)
+		}
+	}
+}
+func TestNativeLANRAReconcilesDynamicExplicitDNSTransitions(t *testing.T) {
+	v, k := ipv6Fixture(t)
+	v.Config.IPv6["configure_lan"] = true
+	uci := fakeUCI(t, map[string]string{})
+	s := netSessions()[0]
+	s.IPv6 = "2409:100::1"
+	if state, e := v.Apply([]Session{s}); e != nil || state["state"] != "applied" {
+		t.Fatal(state, e)
+	}
+	assertUCI(t, uci, map[string]string{"dhcp.lan.dns_service": "0", "dhcp.lan.ra_dns": "0"})
+	beforeReloads := len(k.Calls)
+	if state, e := v.Apply([]Session{s}); e != nil || state["state"] != "applied" {
+		t.Fatal(state, e)
+	}
+	for _, args := range k.Calls[beforeReloads:] {
+		if strings.Join(args, " ") == "/etc/init.d/odhcpd reload" {
+			t.Fatal("steady-state apply reloaded odhcpd unnecessarily")
+		}
+	}
+	// Transition 1: explicit DNS added under the same IPv6 signature restores ra_dns.
+	uci["dhcp.lan.dns"] = "fd00::53"
+	if state, e := v.Apply([]Session{s}); e != nil || state["state"] != "applied" {
+		t.Fatal(state, e)
+	}
+	if _, exists := uci["dhcp.lan.ra_dns"]; exists {
+		t.Fatal("ra_dns=0 was not restored when explicit dns was added", uci)
+	}
+	assertUCI(t, uci, map[string]string{"dhcp.lan.dns_service": "0", "dhcp.lan.dns": "fd00::53"})
+	// Transition 2: explicit DNS removed under the same signature re-applies ra_dns=0.
+	delete(uci, "dhcp.lan.dns")
+	if state, e := v.Apply([]Session{s}); e != nil || state["state"] != "applied" {
+		t.Fatal(state, e)
+	}
+	assertUCI(t, uci, map[string]string{"dhcp.lan.dns_service": "0", "dhcp.lan.ra_dns": "0"})
+	if e := v.Cleanup(); e != nil {
+		t.Fatal(e)
+	}
+	if len(uci) != 0 {
+		t.Fatal("cleanup left owned options after transitions", uci)
+	}
+}
+func TestNativeLANRANonDefaultSectionLeavesLanUntouched(t *testing.T) {
+	v, _ := ipv6Fixture(t)
+	v.Config.IPv6["configure_lan"] = true
+	v.Config.IPv6["lan_uci_section"] = "guest"
+	uci := fakeUCI(t, map[string]string{"dhcp.lan.ra": "relay", "dhcp.guest.ra": "disabled"})
+	s := netSessions()[0]
+	s.IPv6 = "2409:100::1"
+	if state, e := v.Apply([]Session{s}); e != nil || state["state"] != "applied" {
+		t.Fatal(state, e)
+	}
+	assertUCI(t, uci, map[string]string{"dhcp.lan.ra": "relay", "dhcp.guest.ra": "server", "dhcp.guest.dns_service": "0", "dhcp.guest.ra_dns": "0"})
+	if _, exists := uci["dhcp.lan.dns_service"]; exists {
+		t.Fatal("default lan section was modified", uci)
+	}
+	if e := v.Cleanup(); e != nil {
+		t.Fatal(e)
+	}
+	if want := map[string]string{"dhcp.lan.ra": "relay", "dhcp.guest.ra": "disabled"}; !reflect.DeepEqual(uci, want) {
+		t.Fatal("cleanup did not restore non-default section", uci)
+	}
+}
+func TestNativeLANRARestoreFailurePreservesJournalForRetry(t *testing.T) {
+	v, _ := ipv6Fixture(t)
+	v.Config.IPv6["configure_lan"] = true
+	uci := fakeUCI(t, map[string]string{})
+	s := netSessions()[0]
+	s.IPv6 = "2409:100::1"
+	if state, e := v.Apply([]Session{s}); e != nil || state["state"] != "applied" {
+		t.Fatal(state, e)
+	}
+	uci["dhcp.lan.dns"] = "fd00::53"
+	failDelete := true
+	base := RunCommand
+	RunCommand = func(args []string, input string) (string, error) {
+		if failDelete && strings.Join(args, " ") == "uci -q delete dhcp.lan.ra_dns" {
+			return "", errors.New("uci lock error")
+		}
+		return base(args, input)
+	}
+	if _, e := v.Apply([]Session{s}); e == nil {
+		t.Fatal("expected error when uci delete fails")
+	}
+	if v.Journal.LANOwned["dhcp.lan.ra_dns"] != "0" {
+		t.Fatal("failed restore dropped ra_dns ownership", v.Journal.LANOwned)
+	}
+	failDelete = false
+	if state, e := v.Apply([]Session{s}); e != nil || state["state"] != "applied" {
+		t.Fatal(state, e)
+	}
+	if _, exists := uci["dhcp.lan.ra_dns"]; exists {
+		t.Fatal("retry did not restore ra_dns", uci)
+	}
+	if _, owned := v.Journal.LANOwned["dhcp.lan.ra_dns"]; owned {
+		t.Fatal("successful retry kept stale ownership", v.Journal.LANOwned)
+	}
+}
+func TestNativeCleanupFailingUCIExportPreservesJournalForRetry(t *testing.T) {
+	v, _ := ipv6Fixture(t)
+	v.Config.IPv6["configure_lan"] = true
+	uci := fakeUCI(t, map[string]string{})
+	s := netSessions()[0]
+	s.IPv6 = "2409:100::1"
+	if state, e := v.Apply([]Session{s}); e != nil || state["state"] != "applied" {
+		t.Fatal(state, e)
+	}
+	failExport := true
+	base := RunCommand
+	RunCommand = func(args []string, input string) (string, error) {
+		if failExport && strings.Join(args, " ") == "uci -q export dhcp" {
+			return "", errors.New("uci I/O error")
+		}
+		return base(args, input)
+	}
+	if e := v.Cleanup(); e == nil {
+		t.Fatal("expected cleanup error when uci export fails")
+	}
+	if len(v.Journal.LANOld) == 0 {
+		t.Fatal("cleanup cleared journal after uci export failure")
+	}
+	failExport = false
+	if e := v.Cleanup(); e != nil {
+		t.Fatal(e)
+	}
+	if len(uci) != 0 {
+		t.Fatal("retry cleanup left owned options", uci)
+	}
+}
+func TestNativeCleanupPartialListRestoreCompletesOnRetry(t *testing.T) {
+	v, _ := ipv6Fixture(t)
+	v.Config.IPv6["configure_lan"] = true
+	lists := map[string][]string{"dhcp.lan.ra_dns": {"fd00::1", "fd00::2"}}
+	scalars := map[string]string{}
+	failSecond := true
+	addCount := 0
+	previous := RunCommand
+	RunCommand = func(args []string, input string) (string, error) {
+		if len(args) < 3 || args[0] != "uci" {
+			return previous(args, input)
+		}
+		_, _ = previous(args, input)
+		switch {
+		case strings.Join(args, " ") == "uci -q export dhcp":
+			out := "package dhcp\n\nconfig dhcp 'lan'\n"
+			for key, vals := range lists {
+				for _, val := range vals {
+					out += "\tlist " + strings.TrimPrefix(key, "dhcp.lan.") + " '" + val + "'\n"
+				}
+			}
+			for key, val := range scalars {
+				out += "\toption " + strings.TrimPrefix(key, "dhcp.lan.") + " '" + val + "'\n"
+			}
+			return out, nil
+		case args[1] == "set":
+			pair := strings.SplitN(args[2], "=", 2)
+			delete(lists, pair[0])
+			scalars[pair[0]] = pair[1]
+		case args[1] == "add_list":
+			pair := strings.SplitN(args[2], "=", 2)
+			if pair[0] == "dhcp.lan.ra_dns" {
+				addCount++
+				if failSecond && addCount == 2 {
+					return "", errors.New("uci write error")
+				}
+			}
+			delete(scalars, pair[0])
+			lists[pair[0]] = append(lists[pair[0]], pair[1])
+		case args[1] == "-q" && args[2] == "delete":
+			delete(scalars, args[3])
+			delete(lists, args[3])
+		}
+		return "", nil
+	}
+	t.Cleanup(func() { RunCommand = previous })
+	s := netSessions()[0]
+	s.IPv6 = "2409:100::1"
+	if state, e := v.Apply([]Session{s}); e != nil || state["state"] != "applied" {
+		t.Fatal(state, e)
+	}
+	if scalars["dhcp.lan.ra_dns"] != "0" {
+		t.Fatal("apply did not set ra_dns=0", scalars)
+	}
+	if e := v.Cleanup(); e == nil {
+		t.Fatal("expected cleanup error on second add_list")
+	}
+	if !reflect.DeepEqual(lists["dhcp.lan.ra_dns"], []string{"fd00::1"}) {
+		t.Fatal("expected partial list after failed restore", lists)
+	}
+	failSecond = false
+	restarted := NewIPv6Manager(v.Config, v.Runtime)
+	restarted.Spawn = v.Spawn
+	if e := restarted.Cleanup(); e != nil {
+		t.Fatal(e)
+	}
+	if !reflect.DeepEqual(lists["dhcp.lan.ra_dns"], []string{"fd00::1", "fd00::2"}) {
+		t.Fatal("retry did not restore complete list", lists)
 	}
 }
 func TestNativeBackendMissingULAMatchesPythonModuleDefault(t *testing.T) {
