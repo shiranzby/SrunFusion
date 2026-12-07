@@ -65,7 +65,7 @@ class ServiceManagerTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.source = self.root / 'download' / 'SrunFusion_1.0.0_linux_python.py'
+        self.source = self.root / 'download' / 'SrunFusion_1.0.1_linux_python.py'
         self.source.parent.mkdir()
         self.source.write_text('SRUNFUSION_SINGLE_FILE = True\nprint("standalone")\n')
         self.directory = self.root / 'installed'
@@ -126,7 +126,7 @@ class ServiceManagerTests(unittest.TestCase):
         self.assertTrue(self.services.flags[str(self.init)]['running'])
 
     def test_upload_inside_install_directory_can_be_renamed_to_the_only_python_file(self):
-        upload = self.directory / 'SrunFusion_1.0.0_linux_python.py'
+        upload = self.directory / 'SrunFusion_1.0.1_linux_python.py'
         upload.write_bytes(self.source.read_bytes())
         self.manager.source = str(upload)
         self.manager.install()

@@ -22,7 +22,7 @@ import (
 
 type M = map[string]any
 
-const Version = "1.0.0"
+const Version = "1.0.1"
 
 var ConfigPath = "/etc/srunfusion/config.json"
 var RuntimeRoot = "/var/run/srunfusion"

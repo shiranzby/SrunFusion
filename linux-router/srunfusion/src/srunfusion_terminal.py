@@ -77,7 +77,7 @@ def render_menu(snapshot=None):
     snapshot = snapshot or {}
     sessions = snapshot.get('sessions', [])
     online = sum(bool(row.get('up')) for row in sessions)
-    lines = ['', '========== SrunFusion 管理 v1.0.0 ==========',
+    lines = ['', '========== SrunFusion 管理 v1.0.1 ==========',
              '  服务: %s    自启: %s    在线线路: %d/%d' % (
                  _service(snapshot), _autostart(snapshot), online, len(sessions)), '']
     lines.extend('  %s) %s' % item for item in MENU)
@@ -154,7 +154,7 @@ def render_monitor(snapshot, traffic=None, now_text=None):
     clock_text = '已校准' if clock.get('synchronized') else '尚未校准'
     if clock.get('protocol'):
         clock_text += '/' + _clean(clock['protocol'], 16)
-    lines = ['=' * 64, '  SrunFusion 监控面板 v1.0.0  (回车返回)', '-' * 64,
+    lines = ['=' * 64, '  SrunFusion 监控面板 v1.0.1  (回车返回)', '-' * 64,
              '  时间: %s  校时: %s' % (now_text or time.strftime('%m-%d %H:%M:%S'), clock_text),
              '  服务: %s    自启: %s' % (_service(snapshot), _autostart(snapshot))]
     summary = '  出口: ' + _clean(snapshot.get('physical_interface') or '-', 15)
