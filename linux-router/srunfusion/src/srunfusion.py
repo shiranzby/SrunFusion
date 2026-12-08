@@ -20,7 +20,7 @@ from srunfusion_core import (DEFAULT_CONFIG, load_config, save_config, import_le
 from srunfusion_time import TimeManager, DEFAULT_SOURCES
 from srunfusion_routing import RoutingManager, RoutingError
 from srunfusion_ipv6 import IPv6Manager, record_pd_event
-from srunfusion_dns import DNSManager
+from srunfusion_dns import DNSManager, resolve_dns_upstreams, campus_rules
 from srunfusion_service import ServiceManager, recover_install
 from srunfusion_terminal import main_menu, monitor, read_input, live_time_menu
 from srunfusion_config import configure
@@ -924,6 +924,72 @@ def main(argv=None):
             raise ValueError('认证前取时方式无效')
         time_settings['bootstrap_protocol'] = protocol
         time_settings.setdefault('refresh_seconds', 1800)
+        dns_keys = ('dns_enabled', 'dns_campus_only', 'dns_servers',
+                    'dns_campus_enabled', 'dns_campus_server', 'dns_campus_domains')
+        if any(key in settings for key in dns_keys):
+            dns_cfg = dict(config.get('dns') or {})
+            if 'dns_enabled' in settings:
+                dns_cfg['enabled'] = bool(settings.get('dns_enabled'))
+            else:
+                dns_cfg.setdefault('enabled', True)
+            if 'dns_campus_enabled' in settings:
+                dns_cfg['campus_enabled'] = bool(settings.get('dns_campus_enabled'))
+            else:
+                dns_cfg.setdefault('campus_enabled', True)
+            if 'dns_campus_only' in settings:
+                campus_only = bool(settings.get('dns_campus_only'))
+                dns_cfg['campus_only'] = campus_only
+                if campus_only:
+                    dns_cfg['campus_enabled'] = True
+            if 'dns_servers' in settings:
+                raw_servers = settings['dns_servers']
+                if isinstance(raw_servers, str):
+                    server_list = list(dict.fromkeys(raw_servers.replace(',', ' ').split()))
+                elif isinstance(raw_servers, list) and all(isinstance(item, str) for item in raw_servers):
+                    server_list = list(dict.fromkeys(item.strip() for item in raw_servers if item.strip()))
+                else:
+                    raise ValueError('DNS 上游服务器格式无效')
+                for server in server_list:
+                    try:
+                        ipaddress.ip_address(server)
+                    except ValueError:
+                        raise ValueError('DNS 上游服务器 IP 格式无效') from None
+                dns_cfg['servers'] = server_list
+            if 'dns_campus_server' in settings:
+                campus_server = settings['dns_campus_server']
+                if not isinstance(campus_server, str):
+                    raise ValueError('校内 DNS 服务器格式无效')
+                campus_server = campus_server.strip() or '10.1.1.1'
+                try:
+                    ipaddress.ip_address(campus_server)
+                except ValueError:
+                    raise ValueError('校内 DNS 服务器 IP 格式无效') from None
+                dns_cfg['campus_server'] = campus_server
+            if 'dns_campus_domains' in settings:
+                raw_domains = settings['dns_campus_domains']
+                if isinstance(raw_domains, str):
+                    domain_list = list(dict.fromkeys(
+                        value.strip('.').lower() for value in raw_domains.replace(',', ' ').split() if value.strip('.')
+                    ))
+                elif isinstance(raw_domains, list) and all(isinstance(item, str) for item in raw_domains):
+                    domain_list = list(dict.fromkeys(
+                        item.strip().strip('.').lower() for item in raw_domains if item.strip().strip('.')
+                    ))
+                else:
+                    raise ValueError('校内域名格式无效')
+                if not domain_list:
+                    domain_list = ['nchu.edu.cn']
+                domain_pattern = r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
+                if any(not re.fullmatch(domain_pattern, domain) for domain in domain_list):
+                    raise ValueError('校内域名格式无效')
+                dns_cfg['campus_domains'] = domain_list
+            if dns_cfg.get('enabled', False):
+                try:
+                    resolve_dns_upstreams(dns_cfg)
+                    campus_rules(dns_cfg)
+                except ValueError as error:
+                    raise ValueError('DNS 配置无效：' + str(error)) from None
+            config['dns'] = dns_cfg
         config['time'] = time_settings
         config['ipv6'] = current
         save_config(config, path)

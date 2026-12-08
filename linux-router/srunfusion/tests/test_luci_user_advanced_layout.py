@@ -179,6 +179,13 @@ class LuCIUserAdvancedLayoutTests(unittest.TestCase):
             'name="pd_timeout"',
             'name="time_bootstrap_protocol"',
             'name="time_sources"',
+            'name="dns_enabled"',
+            'name="dns_campus_only"',
+            'name="dns_servers"',
+            'name="dns_campus_domains"',
+            'name="dns_campus_server"',
+            '198.18.0.0/15',
+            '/0xffff',
             'form="srunfusion-both-action-form"',
         ):
             with self.subTest(marker=marker):

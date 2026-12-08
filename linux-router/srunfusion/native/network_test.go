@@ -271,3 +271,49 @@ func TestNativeCampusNATMasqueradeAppliedToIPTablesAndNFT(t *testing.T) {
 		t.Fatal("iptables missing campus NAT MASQUERADE rule")
 	}
 }
+
+func TestNativeClassifierExcludesFakeIPRange(t *testing.T) {
+	ipt := iptablesClassifier(netSessions(), "balanced", "192.168.6.0/24")
+	fakeIPRule := "-A SF_MARK -d 198.18.0.0/15 -j RETURN"
+	if !strings.Contains(ipt, fakeIPRule) {
+		t.Fatalf("iptables classifier missing Fake-IP exclusion: %s", ipt)
+	}
+	if strings.Index(ipt, fakeIPRule) > strings.Index(ipt, "--restore-mark") {
+		t.Fatalf("Fake-IP exclusion must precede CONNMARK restore: %s", ipt)
+	}
+
+	nft := nftClassifier(netSessions(), "balanced", "br-lan", "192.168.6.0/24")
+	nftFakeIPRule := "add rule inet srunfusion classify ip daddr 198.18.0.0/15 return"
+	if !strings.Contains(nft, nftFakeIPRule) {
+		t.Fatalf("nft classifier missing Fake-IP exclusion: %s", nft)
+	}
+	if strings.Index(nft, nftFakeIPRule) > strings.Index(nft, "ct mark & 0x00ff0000") {
+		t.Fatalf("nft Fake-IP exclusion must precede ct mark restore: %s", nft)
+	}
+}
+
+func TestNativeFwmarkPreflightDiagnosticsAndOpenClashMaskCoexistence(t *testing.T) {
+	k := newNativeKernel(t)
+	k.Rules = "32765: from all fwmark 0x162 lookup 354\n"
+	c := DefaultConfig()
+	c.Routing = M{"enabled": true, "backend": "iptables"}
+	_, err := NewNetworkManager(c, t.TempDir()).Apply(netSessions(), true)
+	if err == nil {
+		t.Fatal("accepted unmasked OpenClash fwmark rule")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "fwmark 0x162 lookup 354") || !strings.Contains(msg, "/0xffff") || !strings.Contains(msg, "0x00ff0000") {
+		t.Fatalf("unmasked fwmark diagnostic missing rule or mask hint: %s", msg)
+	}
+	for _, args := range k.Calls {
+		if indexOf(args, "add") >= 0 || indexOf(args, "-N") >= 0 {
+			t.Fatal("mutated before unmasked fwmark conflict check")
+		}
+	}
+
+	k2 := newNativeKernel(t)
+	k2.Rules = "32765: from all fwmark 0x162/0xffff lookup 354\n"
+	if _, err := NewNetworkManager(c, t.TempDir()).Apply(netSessions(), true); err != nil {
+		t.Fatalf("rejected non-overlapping /0xffff OpenClash fwmark rule: %v", err)
+	}
+}

@@ -187,7 +187,7 @@ func (c Config) MarshalJSON() ([]byte, error) {
 }
 func DefaultConfig() *Config {
 	return &Config{Version: "1.0", PhysicalInterface: "eth0", Profiles: []Profile{}, Time: M{}, Routing: M{}, IPv6: M{},
-		DNS: M{"enabled": true, "servers": []string{"10.1.1.1", "8.8.8.8"}, "campus_enabled": true, "campus_server": "10.1.1.1", "campus_domains": []string{"nchu.edu.cn"}}}
+		DNS: M{"enabled": true, "campus_only": false, "servers": []string{"10.1.1.1"}, "campus_enabled": true, "campus_server": "10.1.1.1", "campus_domains": []string{"nchu.edu.cn"}}}
 }
 
 var ifacePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}$`)

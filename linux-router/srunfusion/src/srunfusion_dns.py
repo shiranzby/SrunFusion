@@ -7,6 +7,27 @@ import re
 import subprocess
 
 
+def resolve_dns_upstreams(options):
+    """Return (global_servers, campus_only) while validating DNS mode."""
+    campus_enabled = options.get('campus_enabled', True)
+    campus_only = bool(options.get('campus_only', False))
+    if campus_only:
+        if not campus_enabled:
+            raise ValueError('campus_only DNS mode requires campus_enabled=true')
+        return [], True
+    if 'servers' in options and options['servers'] is not None:
+        raw_servers = options['servers']
+        if not isinstance(raw_servers, list):
+            raise ValueError('DNS servers must be a list')
+        servers = [str(ipaddress.ip_address(value)) for value in raw_servers]
+        if not servers:
+            if campus_enabled:
+                return [], True
+            raise ValueError('Configure at least one DNS upstream or enable campus DNS')
+        return servers, False
+    return ['10.1.1.1'], False
+
+
 def campus_rules(options):
     """Keep campus-only names on the campus resolver, independent of order."""
     if not options.get('campus_enabled', True):
@@ -121,10 +142,8 @@ class DNSManager:
         if not self.config.get('enabled', False):
             self.cleanup()
             return {'state': 'preserved'}
-        servers = [str(ipaddress.ip_address(value)) for value in self.config.get(
-            'servers', ['10.1.1.1', '8.8.8.8'])]
-        if not servers:
-            raise ValueError('Configure at least one DNS upstream')
+        servers, campus_only = resolve_dns_upstreams(self.config)
+        campus_enabled = bool(self.config.get('campus_enabled', True))
         body = ('# srunfusion owned upstreams\n' + ''.join('server=' + value + '\n' for value in servers)
                 + ''.join(campus_rules(self.config))).encode('ascii')
         digest = hashlib.sha256(body).hexdigest()
@@ -145,7 +164,8 @@ class DNSManager:
                     self._restart()
                     previous['loaded'] = True
                     self._write_journal(previous)
-                return {'state': 'applied', 'servers': servers}
+                return {'state': 'applied', 'servers': servers,
+                        'campus_enabled': campus_enabled, 'campus_only': campus_only}
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         os.makedirs(self.runtime, mode=0o700, exist_ok=True)
         tmp_conf = os.path.join(os.path.dirname(self.path), '.srunfusion-dns-' + os.urandom(8).hex() + '.tmp')
@@ -162,7 +182,8 @@ class DNSManager:
         self._write_journal({'path': self.path, 'sha256': digest, 'loaded': False})
         self._restart()
         self._write_journal({'path': self.path, 'sha256': digest, 'loaded': True})
-        return {'state': 'applied', 'servers': servers}
+        return {'state': 'applied', 'servers': servers,
+                'campus_enabled': campus_enabled, 'campus_only': campus_only}
 
     def cleanup(self):
         if not os.path.exists(self.journal):

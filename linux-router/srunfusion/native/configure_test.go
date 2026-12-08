@@ -205,3 +205,18 @@ func TestTimeMenuBlankDefaultsToCampusSource(t *testing.T) {
 		t.Fatal("time-page default differs from Python")
 	}
 }
+
+func TestConfigureDNSCampusOnlyMenuToggle(t *testing.T) {
+	_, path := testConfig(t)
+	c, out := runConfigTest(t, path, []string{"8", "7", "y", "0"}, nil)
+	if !boolean(c.DNS, "campus_only", false) || !boolean(c.DNS, "enabled", false) || !boolean(c.DNS, "campus_enabled", false) {
+		t.Fatalf("campus_only not enabled via menu: %+v", c.DNS)
+	}
+	if !strings.Contains(out, "仅校内域名分流") {
+		t.Fatalf("missing campus_only summary in menu output: %s", out)
+	}
+	c2, _ := runConfigTest(t, path, []string{"8", "7", "n", "0"}, nil)
+	if boolean(c2.DNS, "campus_only", true) {
+		t.Fatalf("campus_only not disabled via menu: %+v", c2.DNS)
+	}
+}

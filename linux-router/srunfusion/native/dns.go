@@ -133,10 +133,32 @@ func atomicNetworkFile(path string, data []byte, mode os.FileMode) error {
 	}
 	return os.Rename(temp, path)
 }
+func dnsEffectiveServers(options M) ([]string, bool, error) {
+	campusEnabled := boolean(options, "campus_enabled", true)
+	campusOnly := boolean(options, "campus_only", false)
+	if campusOnly {
+		if !campusEnabled {
+			return nil, true, errors.New("campus_only DNS mode requires campus_enabled=true")
+		}
+		return []string{}, true, nil
+	}
+	rawServers, hasServers := options["servers"]
+	if hasServers && rawServers != nil {
+		servers := stringList(rawServers)
+		if len(servers) == 0 {
+			if campusEnabled {
+				return []string{}, true, nil
+			}
+			return nil, false, errors.New("configure at least one DNS upstream or enable campus DNS")
+		}
+		return servers, false, nil
+	}
+	return []string{"10.1.1.1"}, false, nil
+}
 func dnsBody(options M) ([]byte, []string, error) {
-	servers := stringList(options["servers"])
-	if len(servers) == 0 {
-		servers = []string{"10.1.1.1", "8.8.8.8"}
+	servers, _, err := dnsEffectiveServers(options)
+	if err != nil {
+		return nil, nil, err
 	}
 	var b strings.Builder
 	b.WriteString("# srunfusion owned upstreams\n")
@@ -203,7 +225,7 @@ func ApplyDNS(c *Config, runtime string) (M, error) {
 			return nil, errors.New("DNS snippet exists without matching native ownership")
 		}
 		if string(existing) == string(data) && previous.Loaded {
-			return M{"state": "applied", "servers": servers, "campus_enabled": boolean(c.DNS, "campus_enabled", true)}, nil
+			return M{"state": "applied", "servers": servers, "campus_enabled": boolean(c.DNS, "campus_enabled", true), "campus_only": len(servers) == 0}, nil
 		}
 	}
 	owner := dnsOwnership{Path: path, SHA: hashBytes(data)}
@@ -220,7 +242,7 @@ func ApplyDNS(c *Config, runtime string) (M, error) {
 	if e = WriteJSON(journal, owner); e != nil {
 		return nil, e
 	}
-	return M{"state": "applied", "servers": servers, "campus_enabled": boolean(c.DNS, "campus_enabled", true)}, nil
+	return M{"state": "applied", "servers": servers, "campus_enabled": boolean(c.DNS, "campus_enabled", true), "campus_only": len(servers) == 0}, nil
 }
 func CleanupDNS(c *Config, runtime string) error {
 	journal := filepath.Join(runtime, "dns.json")

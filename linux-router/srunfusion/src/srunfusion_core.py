@@ -39,7 +39,9 @@ def default_config():
                 'configure_lan': True,
                 'devices': [],
             },
-            'dns': {'enabled': True, 'servers': ['10.1.1.1', '8.8.8.8']}}
+            'dns': {'enabled': True, 'campus_only': False, 'servers': ['10.1.1.1'],
+                    'campus_enabled': True, 'campus_server': '10.1.1.1',
+                    'campus_domains': ['nchu.edu.cn']}}
 
 
 _NON_WIRED_PREFIXES = (

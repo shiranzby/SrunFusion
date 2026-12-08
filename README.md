@@ -66,7 +66,8 @@ OpenWrt LuCI 控制面板
 ### 3. Linux / OpenWrt 路由器端（`Go 原生零 Python` & `Python 通用版`）
 - **有线 PPPoE 多拨与校时**：支持校园 HTTP Date / NTP 校时与 SRUN3 临时拨号取时回退；支持 `auto` 网口感应、单口多拨及双物理网口聚合。
 - **无线 Portal 与全射频扫描**：支持 OpenWrt netifd 协同及独立 `wpa_supplicant` + DHCP 托管；支持全频段扫描、信道锁定、BSSID 粘性与连续失败冷却。
-- **多链路聚合与 IPv6**：支持双有线及「无线 + 有线」按连接负载均衡（`balanced` / `equal` / `round_robin` / `primary`）、校园 IPv6 PD 下发（无 PD 回退 ULA + NAT66）、MAC 白名单与校内域名定向 DNS。
+- **多链路聚合与 IPv6**：支持双有线及「无线 + 有线」按连接负载均衡（`balanced` / `equal` / `round_robin` / `primary`）、校园 IPv6 PD 下发（无 PD 回退 ULA + NAT66）与 MAC 白名单。
+- **透明代理与 DNS 共存**：多线分类链自动跳过 Fake-IP 网段（`198.18.0.0/15`）并仅占用 `0x00ff0000` 标记位段（与外部代理 `/0xffff` 掩码按位共存，`fwmark` 冲突预检直接定位规则行）；支持「仅校内域名分流（`campus_only`）」模式，与 OpenClash / MosDNS 共存时不覆盖全局 DNS 上游；`SF_MARK` 仅作用于局域网 `PREROUTING`，避免干扰路由器本机 `OUTPUT` 代理防环。
 - **OpenWrt LuCI（`luci-app-srunfusion`）**：桌面端无线/有线双栏并排 + 全局高级折叠抽屉，移动端自动切换双按钮视图；实时监测会话速率与脱敏诊断日志。
 
 ---

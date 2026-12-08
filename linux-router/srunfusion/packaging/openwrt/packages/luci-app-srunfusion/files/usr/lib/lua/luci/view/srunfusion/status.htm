@@ -94,6 +94,10 @@ local ipv6_settings = ipv6_settings or {
     lan_uci_section = "lan", ula_prefix = "fd71:7171:1::/64",
     pd_hint = "auto", pd_timeout = 12
 }
+local dns_settings = dns_settings or {
+    enabled = true, campus_only = false, servers = "10.1.1.1",
+    campus_server = "10.1.1.1", campus_domains = "nchu.edu.cn"
+}
 local current_page = page or "network"
 if current_page ~= "network" and current_page ~= "monitor" and current_page ~= "logs" then
     current_page = "network"
@@ -826,7 +830,7 @@ end
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .srunfusion-shared-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @container (min-width: 42rem) {
@@ -846,7 +850,7 @@ end
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .srunfusion-shared-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @container (min-width: 54rem) {
@@ -1020,7 +1024,7 @@ local summary_ipv6 = type(monitor_pppoe_summary.ipv6) == "table" and #monitor_pp
 %>
         <div class="tr"><div class="td"><%:IPv4 / 对端%></div><div class="td"><%=monitor_text(summary_ipv4)%> / <%=monitor_text(summary_peer)%></div></div>
         <div class="tr"><div class="td"><%:IPv6 地址%></div><div class="td"><%=monitor_text(summary_ipv6)%></div></div>
-        <div class="tr"><div class="td">DNS</div><div class="td"><%=monitor_text(monitor_list(monitor_dns.servers or monitor_dns.addresses))%></div></div>
+        <div class="tr"><div class="td">DNS</div><div class="td"><% if monitor_dns.campus_only == true then %>仅校内域名分流<% else %><%=monitor_text(monitor_list(monitor_dns.servers or monitor_dns.addresses))%><% end %></div></div>
         <div class="tr"><div class="td"><%:IPv6 共享%></div><div class="td"><%=monitor_text(monitor_ipv6_plan.effective_mode or monitor_ipv6_plan.mode or monitor_ipv6.mode)%> / <%=monitor_text(ipv6_status_labels[monitor_ipv6.state] or monitor_ipv6.state)%></div></div>
         <div class="tr"><div class="td"><%:网络取时%></div><div class="td"><%=monitor_clock.synchronized == true and "已校准" or (monitor_clock.synchronized == false and "尚未校准" or "—")%><% if monitor_clock.protocol then %> · <%=monitor_text(monitor_clock.protocol)%><% end %></div></div>
         <div class="tr"><div class="td"><%:校园资源%></div><div class="td"><%=monitor_text(resource_labels[monitor_pppoe_summary.resource] or monitor_pppoe_summary.resource or "未单独探测")%></div></div>
@@ -1807,6 +1811,48 @@ local summary_ipv6 = type(monitor_pppoe_summary.ipv6) == "table" and #monitor_pp
               <span class="cbi-value-description"><%:每行一个 NTP 或 HTTP(S) 地址，留空恢复校园网默认值。%></span>
             </div>
           </div>
+        </section>
+
+        <section class="srunfusion-drawer-card">
+          <h4><%:校园 DNS 与代理共存%></h4>
+          <input type="hidden" name="dns_settings_present" value="1">
+          <div class="cbi-value">
+            <div class="cbi-value-field">
+              <label><input type="checkbox" id="srunfusion-dns-enabled" name="dns_enabled"
+                value="1" <%=dns_settings.enabled and "checked" or ""%>> <%:启用 SrunFusion dnsmasq 片段管理%></label>
+            </div>
+          </div>
+          <div class="cbi-value">
+            <div class="cbi-value-field">
+              <label><input type="checkbox" id="srunfusion-dns-campus-only" name="dns_campus_only"
+                value="1" <%=dns_settings.campus_only and "checked" or ""%>> <%:仅校内域名分流（兼容 OpenClash / MosDNS，不覆盖全局上游）%></label>
+            </div>
+          </div>
+          <div class="cbi-value">
+            <label class="cbi-value-title" for="srunfusion-dns-servers"><%:全局上游 DNS%></label>
+            <div class="cbi-value-field">
+              <input class="cbi-input-text" id="srunfusion-dns-servers" name="dns_servers"
+                value="<%=escape(dns_settings.servers or '')%>" placeholder="10.1.1.1">
+              <span class="cbi-value-description"><%:逗号或空格分隔；关闭“仅校内域名分流”时生效。默认仅保留 10.1.1.1。%></span>
+            </div>
+          </div>
+          <div class="srunfusion-inline-2">
+            <div class="cbi-value">
+              <label class="cbi-value-title" for="srunfusion-dns-campus-domains"><%:校内定向域名%></label>
+              <div class="cbi-value-field">
+                <input class="cbi-input-text" id="srunfusion-dns-campus-domains" name="dns_campus_domains"
+                  value="<%=escape(dns_settings.campus_domains or 'nchu.edu.cn')%>" placeholder="nchu.edu.cn">
+              </div>
+            </div>
+            <div class="cbi-value">
+              <label class="cbi-value-title" for="srunfusion-dns-campus-server"><%:校内 DNS 服务器%></label>
+              <div class="cbi-value-field">
+                <input class="cbi-input-text" id="srunfusion-dns-campus-server" name="dns_campus_server"
+                  value="<%=escape(dns_settings.campus_server or '10.1.1.1')%>" placeholder="10.1.1.1">
+              </div>
+            </div>
+          </div>
+          <span class="cbi-value-description"><%:透明代理共存：已自动跳过 Fake-IP（198.18.0.0/15）并保留连接标记 0x00ff0000；外部代理规则请使用 /0xffff 掩码。%></span>
         </section>
       </div>
       <div class="cbi-page-actions srunfusion-actions" style="margin-top:.55rem;">

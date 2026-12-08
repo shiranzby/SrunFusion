@@ -165,7 +165,7 @@ class RoutingTests(unittest.TestCase):
         self.assertIn("-m mark --mark 0/0x00ff0000 -m statistic", payload)
         self.assertIn("--set-xmark 0x000b0000/0x00ff0000", payload)
         self.assertIn("--set-xmark 0x000c0000/0x00ff0000", payload)
-        for private in ("192.168.6.0/24", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"):
+        for private in ("192.168.6.0/24", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "198.18.0.0/15"):
             self.assertLess(payload.index("-d " + private + " -j RETURN"), payload.index("--restore-mark"))
         hook = [command for command in self.commands() if "PREROUTING" in command][0]
         self.assertIn("br-lan", hook)
@@ -351,10 +351,19 @@ class RoutingTests(unittest.TestCase):
         self.assertFalse(any(command[-2:] == ["-X", "SF_MARK"] for command in self.commands()))
 
     def test_overlapping_fwmark_policy_is_refused_before_mutation(self):
-        self.kernel.rules += "100: from all fwmark 0x1 lookup 100\n"
-        with self.assertRaisesRegex(RoutingError, "overlaps"):
+        self.kernel.rules += "32765: from all fwmark 0x162 lookup 354\n"
+        with self.assertRaises(RoutingError) as ctx:
             self.manager(enabled=True).apply(self.sessions)
+        msg = str(ctx.exception)
+        self.assertIn("overlaps", msg)
+        self.assertIn("fwmark 0x162 lookup 354", msg)
+        self.assertIn("/0xffff", msg)
         self.assertFalse(any("add" in command for command in self.commands()))
+
+    def test_non_overlapping_masked_openclash_fwmark_is_allowed(self):
+        self.kernel.rules += "32765: from all fwmark 0x162/0xffff lookup 354\n"
+        info = self.manager(enabled=True).apply(self.sessions)
+        self.assertTrue(info["load_balance"])
 
     def test_missing_conntrack_support_fails_clearly_and_cleans_owned_resources(self):
         self.kernel.fail_restore = True

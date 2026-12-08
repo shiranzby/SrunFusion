@@ -10,7 +10,7 @@ from srunfusion_time import DEFAULT_SOURCES
 from srunfusion_terminal import read_input
 
 
-DEFAULT_DNS = ['10.1.1.1', '8.8.8.8']
+DEFAULT_DNS = ['10.1.1.1']
 POLICIES = {'round_robin': '轮询', 'equal': '线路均分',
             'balanced': '按权重分配', 'primary': '主线优先 / 故障切换'}
 IPV6_MODES = {'off': '关闭', 'auto': '自动选择（优先公网前缀，无前缀时共享出口）',
@@ -18,7 +18,7 @@ IPV6_MODES = {'off': '关闭', 'auto': '自动选择（优先公网前缀，无�
 
 
 def default_dns_config():
-    return {'enabled': True, 'servers': list(DEFAULT_DNS), 'campus_enabled': True,
+    return {'enabled': True, 'campus_only': False, 'servers': list(DEFAULT_DNS), 'campus_enabled': True,
             'campus_server': '10.1.1.1', 'campus_domains': ['nchu.edu.cn']}
 
 
@@ -72,8 +72,13 @@ def show_current(config, title):
     print('  已选设备: ' + ('；'.join(_safe(row.get('label') or row.get('ipv4') or row['mac'])
           for row in devices) if devices else '无'))
     dns = config.get('dns', {})
+    campus_only = bool(dns.get('campus_only', False)) or (
+        'servers' in dns and dns.get('servers') == [] and dns.get('campus_enabled', True)
+    )
+    dns_summary = ('仅校内域名分流（兼容 OpenClash/MosDNS）' if campus_only
+                   else ', '.join(dns.get('servers') or DEFAULT_DNS))
     print('  DNS配置: %s / %s' % ('开启' if dns.get('enabled', False) else '由原系统管理',
-          ', '.join(dns.get('servers') or DEFAULT_DNS)))
+          dns_summary))
     protection = '开启' if dns.get('campus_enabled', True) else '关闭'
     if not dns.get('enabled', False):
         protection = '随本服务DNS配置关闭'
@@ -257,13 +262,14 @@ def _time(config, ask):
 def _dns(config, ask):
     show_current(config, 'DNS配置')
     print('普通DNS不要求10.1.1.1排在第一；校园域名由校园DNS定向解析。')
-    print('本网络实测公网DNS的53端口有超时，建议保留10.1.1.1作为可用上游。')
+    print('校园网外网53端口常被阻断，默认仅保留10.1.1.1；如使用 OpenClash/MosDNS 建议开启“仅校内域名分流”。')
     print('1) 启用本服务的DNS配置')
     print('2) 由原系统管理DNS')
     print('3) 自定义普通上游DNS服务器')
     print('4) 校园内网保护开关')
     print('5) 校园域名与DNS服务器')
     print('6) 恢复默认DNS')
+    print('7) 仅校内域名分流开关（兼容 OpenClash/MosDNS）')
     print('0) 返回')
     value = ask('请选择: ')
     dns = config.setdefault('dns', {})
@@ -277,7 +283,7 @@ def _dns(config, ask):
             values = list(dict.fromkeys(servers.replace(',', ' ').split()))
             for server in values:
                 ipaddress.ip_address(server)
-            dns.update(enabled=True, servers=values)
+            dns.update(enabled=True, campus_only=False, servers=values)
     elif value == '4':
         dns['campus_enabled'] = ask('启用校园内网DNS保护？[Y/n]: ').lower() != 'n'
     elif value == '5':
@@ -296,6 +302,14 @@ def _dns(config, ask):
             dns['campus_server'] = server
     elif value == '6':
         dns.update(default_dns_config())
+    elif value == '7':
+        campus_only = ask('启用仅校内域名分流（不覆盖全局上游，兼容 OpenClash/MosDNS）？[Y/n]: ').lower() != 'n'
+        dns['campus_only'] = campus_only
+        if campus_only:
+            dns['enabled'] = True
+            dns['campus_enabled'] = True
+        elif not dns.get('servers'):
+            dns['servers'] = list(DEFAULT_DNS)
 
 
 def _restore(config, ask):

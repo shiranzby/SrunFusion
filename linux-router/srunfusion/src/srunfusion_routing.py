@@ -24,7 +24,7 @@ class RoutingManager:
     CAMPUS_NAT_NETWORKS = ("10.1.1.1/32", "10.1.87.0/24", "10.1.88.0/24", "10.1.89.0/24")
     EXCLUDED = ("0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10",
                 "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
-                "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4")
+                "192.168.0.0/16", "198.18.0.0/15", "224.0.0.0/4", "240.0.0.0/4")
 
     def __init__(self, config, runtime_dir="/var/run/srunfusion", runner=None):
         routing = config.get("routing", {}) if isinstance(config, dict) else getattr(config, "routing", {})
@@ -192,8 +192,18 @@ class RoutingManager:
                 mask = int(match.group(2), 0) if match.group(2) else 0xffffffff
                 if mask & int(self.MARK_MASK, 0) and not any(
                         "fwmark" in item["delete"] and
-                        line.split(":", 1)[0] == item["delete"][5] for item in owned):
-                    raise RoutingError("Existing fwmark policy overlaps the srunfusion reserved mark mask")
+                        line.strip().split(":", 1)[0] == item["delete"][5] for item in owned):
+                    rule_line = line.strip()
+                    if not match.group(2):
+                        raise RoutingError(
+                            "Existing fwmark policy overlaps the srunfusion reserved mark mask (0x00ff0000): "
+                            "%s; unmasked fwmark defaults to /0xffffffff — restrict external proxy plugins "
+                            "(e.g. OpenClash/Passwall) to /0xffff or stop the conflicting service" % rule_line
+                        )
+                    raise RoutingError(
+                        "Existing fwmark policy overlaps the srunfusion reserved mark mask (0x00ff0000): "
+                        "%s; stop the conflicting service or restrict its fwmark mask outside 0x00ff0000" % rule_line
+                    )
 
     def _source(self, session):
         table = str(self.TABLE_BASE + session["unit"])

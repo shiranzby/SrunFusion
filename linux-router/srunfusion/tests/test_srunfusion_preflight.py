@@ -63,6 +63,17 @@ class PreflightTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check(dnsmasq_configs=[])
 
+    def test_dns_campus_only_mode_passes_preflight_without_global_servers(self):
+        conf = Path(self.temp.name) / 'dnsmasq.conf'
+        snippet_dir = self.temp.name + '/snippets'
+        conf.write_text('conf-dir=' + snippet_dir + '\n')
+        self.config['dns'] = {'enabled': True, 'campus_only': True, 'servers': [],
+                              'campus_enabled': True, 'snippet_dir': snippet_dir}
+        self.assertEqual(self.check(dnsmasq_configs=[str(conf)])['state'], 'preflight_passed')
+        self.config['dns']['campus_enabled'] = False
+        with self.assertRaises(ValueError):
+            self.check(dnsmasq_configs=[str(conf)])
+
     def test_actual_dnsmasq_process_selects_config_not_stale_glob(self):
         process = Path(self.temp.name) / '123'
         process.mkdir()

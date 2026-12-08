@@ -80,6 +80,46 @@ class DNSManagerTests(unittest.TestCase):
         self.assertEqual(self.commands, [])
         self.assertFalse(os.path.exists(self.manager.path))
 
+    def test_default_upstreams_omit_unreachable_public_resolver(self):
+        manager = DNSManager({'dns': {'enabled': True, 'snippet_dir': self.temp.name}},
+                             self.temp.name + '/runtime-default', self.run_command)
+        res = manager.apply()
+        self.assertEqual(res['servers'], ['10.1.1.1'])
+        self.assertFalse(res['campus_only'])
+        body = Path(manager.path).read_text()
+        self.assertIn('server=10.1.1.1\n', body)
+        self.assertNotIn('8.8.8.8', body)
+        self.assertIn('server=/nchu.edu.cn/10.1.1.1\n', body)
+
+    def test_campus_only_and_empty_servers_omit_global_upstreams(self):
+        for name, dns_cfg in (
+            ('flag', {'enabled': True, 'campus_only': True, 'servers': ['10.1.1.1'],
+                      'campus_enabled': True, 'snippet_dir': self.temp.name}),
+            ('empty_servers', {'enabled': True, 'servers': [],
+                               'campus_enabled': True, 'snippet_dir': self.temp.name}),
+        ):
+            with self.subTest(case=name):
+                manager = DNSManager({'dns': dns_cfg}, self.temp.name + '/runtime-' + name, self.run_command)
+                res = manager.apply()
+                self.assertEqual(res['servers'], [])
+                self.assertTrue(res['campus_only'])
+                body = Path(manager.path).read_text()
+                self.assertNotIn('server=10.1.1.1\n', body)
+                self.assertNotIn('server=8.8.8.8\n', body)
+                self.assertIn('server=/nchu.edu.cn/10.1.1.1\n', body)
+                self.assertIn('rebind-domain-ok=/nchu.edu.cn/\n', body)
+                manager.cleanup()
+
+    def test_campus_only_rejects_disabled_campus_rules(self):
+        for dns_cfg in (
+            {'enabled': True, 'campus_only': True, 'campus_enabled': False, 'snippet_dir': self.temp.name},
+            {'enabled': True, 'servers': [], 'campus_enabled': False, 'snippet_dir': self.temp.name},
+        ):
+            manager = DNSManager({'dns': dns_cfg}, self.temp.name + '/runtime-invalid', self.run_command)
+            with self.assertRaises(ValueError):
+                manager.apply()
+            self.assertFalse(os.path.exists(manager.path))
+
 
 if __name__ == '__main__':
     unittest.main()

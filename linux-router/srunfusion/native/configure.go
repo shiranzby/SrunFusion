@@ -13,7 +13,7 @@ import (
 )
 
 var campusTimeSources = []string{"ntp://10.1.1.1", "http://10.1.88.4/", "ntp://10.1.88.4"}
-var defaultDNSServers = []string{"10.1.1.1", "8.8.8.8"}
+var defaultDNSServers = []string{"10.1.1.1"}
 var policyLabels = map[string]string{"round_robin": "轮询", "equal": "线路均分", "balanced": "按权重分配", "primary": "主线优先 / 故障切换"}
 var ipv6Labels = map[string]string{"off": "关闭", "auto": "自动选择（优先公网前缀，无前缀时共享出口）", "pd": "仅使用可分发公网前缀", "nat66": "共享路由器的公网 IPv6 出口"}
 
@@ -35,7 +35,7 @@ func configuredTimeSources(c *Config) []string {
 	return sources
 }
 func configDefaultsDNS() M {
-	return M{"enabled": true, "servers": append([]string(nil), defaultDNSServers...), "campus_enabled": true, "campus_server": "10.1.1.1", "campus_domains": []string{"nchu.edu.cn"}}
+	return M{"enabled": true, "campus_only": false, "servers": append([]string(nil), defaultDNSServers...), "campus_enabled": true, "campus_server": "10.1.1.1", "campus_domains": []string{"nchu.edu.cn"}}
 }
 func profileDisplay(c *Config, id string) string {
 	for i, p := range c.Profiles {
@@ -99,11 +99,17 @@ func configHeader(c *Config, title string, out io.Writer) {
 		devices = []string{"无"}
 	}
 	fmt.Fprintln(out, "  已选设备: "+strings.Join(devices, "；"))
-	dns := stringList(c.DNS["servers"])
-	if len(dns) == 0 {
-		dns = defaultDNSServers
+	dnsSummary := ""
+	if servers, campusOnly, err := dnsEffectiveServers(c.DNS); err == nil {
+		if campusOnly {
+			dnsSummary = "仅校内域名分流（兼容 OpenClash/MosDNS）"
+		} else {
+			dnsSummary = strings.Join(servers, ", ")
+		}
+	} else {
+		dnsSummary = strings.Join(defaultDNSServers, ", ")
 	}
-	fmt.Fprintf(out, "  DNS配置: %s / %s\n", enabledLabel(boolean(c.DNS, "enabled", false)), strings.Join(dns, ", "))
+	fmt.Fprintf(out, "  DNS配置: %s / %s\n", enabledLabel(boolean(c.DNS, "enabled", false)), dnsSummary)
 	domains := stringList(c.DNS["campus_domains"])
 	if len(domains) == 0 {
 		domains = []string{"nchu.edu.cn"}
@@ -464,7 +470,7 @@ var campusDomainPattern = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z
 
 func dnsSettings(c *Config, ui configUI) error {
 	configHeader(c, "DNS配置", ui.Out)
-	fmt.Fprintln(ui.Out, "普通DNS不要求10.1.1.1排在第一；校园域名由校园DNS定向解析。\n本网络公网DNS的53端口曾有超时，建议保留10.1.1.1作为可用上游。\n1) 启用本服务的DNS配置\n2) 由原系统管理DNS\n3) 自定义普通上游DNS服务器\n4) 校园内网保护开关\n5) 校园域名与DNS服务器\n6) 恢复默认DNS\n0) 返回")
+	fmt.Fprintln(ui.Out, "普通DNS不要求10.1.1.1排在第一；校园域名由校园DNS定向解析。\n校园网外网53端口常被阻断，默认仅保留10.1.1.1；如使用 OpenClash/MosDNS 建议开启“仅校内域名分流”。\n1) 启用本服务的DNS配置\n2) 由原系统管理DNS\n3) 自定义普通上游DNS服务器\n4) 校园内网保护开关\n5) 校园域名与DNS服务器\n6) 恢复默认DNS\n7) 仅校内域名分流开关（兼容 OpenClash/MosDNS）\n0) 返回")
 	choice, err := ui.Ask("请选择: ")
 	if err != nil {
 		return err
@@ -487,6 +493,7 @@ func dnsSettings(c *Config, ui configUI) error {
 				}
 			}
 			c.DNS["servers"] = servers
+			c.DNS["campus_only"] = false
 			c.DNS["enabled"] = true
 		}
 	case "4":
@@ -523,6 +530,19 @@ func dnsSettings(c *Config, ui configUI) error {
 	case "6":
 		for key, value := range configDefaultsDNS() {
 			c.DNS[key] = value
+		}
+	case "7":
+		answer, e := ui.Ask("启用仅校内域名分流（不覆盖全局上游，兼容 OpenClash/MosDNS）？[Y/n]: ")
+		if e != nil {
+			return e
+		}
+		campusOnly := strings.ToLower(answer) != "n"
+		c.DNS["campus_only"] = campusOnly
+		if campusOnly {
+			c.DNS["enabled"] = true
+			c.DNS["campus_enabled"] = true
+		} else if len(stringList(c.DNS["servers"])) == 0 {
+			c.DNS["servers"] = append([]string(nil), defaultDNSServers...)
 		}
 	}
 	return nil

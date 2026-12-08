@@ -168,6 +168,15 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(config['ipv6'], self.config['ipv6'])
         self.assertEqual(config['profiles'], self.config['profiles'])
 
+    def test_dns_campus_only_toggle_via_menu(self):
+        config, text, prompts = self.run_menu(['8', '7', 'y', '0'])
+        self.assertTrue(config['dns']['campus_only'])
+        self.assertTrue(config['dns']['enabled'])
+        self.assertTrue(config['dns']['campus_enabled'])
+        self.assertIn('仅校内域名分流', text)
+        config2, text2, prompts2 = self.run_menu(['8', '7', 'n', '0'])
+        self.assertFalse(config2['dns']['campus_only'])
+
     def test_invalid_device_number_discards_partial_changes(self):
         config, text, prompts = self.run_menu(['6', '3', '2', '99', '0'])
         self.assertEqual(config, self.config)

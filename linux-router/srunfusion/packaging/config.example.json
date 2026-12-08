@@ -38,7 +38,8 @@
   },
   "dns": {
     "enabled": true,
-    "servers": ["10.1.1.1", "8.8.8.8"],
+    "campus_only": false,
+    "servers": ["10.1.1.1"],
     "campus_enabled": true,
     "campus_server": "10.1.1.1",
     "campus_domains": ["nchu.edu.cn"]

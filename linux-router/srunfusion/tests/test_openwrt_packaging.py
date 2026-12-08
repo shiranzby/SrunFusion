@@ -323,6 +323,30 @@ class OpenWrtPackagingTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(path.exists())
 
+    def test_preferences_save_supports_campus_only_dns_and_rejects_bad_ip(self):
+        with tempfile.TemporaryDirectory() as local:
+            path = Path(local) / "dns-campus-only" / "config.json"
+            result = self.invoke("preferences-save", path, {
+                "dns_enabled": True,
+                "dns_campus_only": True,
+                "dns_servers": "",
+                "dns_campus_server": "10.1.1.1",
+                "dns_campus_domains": "nchu.edu.cn, campus.local",
+            })
+            self.assertEqual(result.returncode, 0, result.stderr)
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            self.assertTrue(saved["dns"]["enabled"])
+            self.assertTrue(saved["dns"]["campus_only"])
+            self.assertTrue(saved["dns"]["campus_enabled"])
+            self.assertEqual(saved["dns"]["servers"], [])
+            self.assertEqual(saved["dns"]["campus_domains"], ["nchu.edu.cn", "campus.local"])
+            bad = self.invoke("preferences-save", path, {
+                "dns_enabled": True,
+                "dns_campus_only": False,
+                "dns_servers": "not-an-ip",
+            })
+            self.assertNotEqual(bad.returncode, 0)
+
     def test_first_pppoe_save_without_credentials_does_not_create_config(self):
         with tempfile.TemporaryDirectory() as local:
             path = Path(local) / "missing-credentials" / "config.json"

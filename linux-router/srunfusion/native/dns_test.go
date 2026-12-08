@@ -109,3 +109,72 @@ func TestNativeDNSRefusesUnloadedSnippetBeforeWriteOrRestart(t *testing.T) {
 		t.Fatal("DNS changed before loaded-directory check")
 	}
 }
+
+func TestNativeDNSDefaultOmitsUnreachablePublicResolver(t *testing.T) {
+	body, servers, err := dnsBody(M{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(servers) != 1 || servers[0] != "10.1.1.1" {
+		t.Fatalf("unexpected default servers: %v", servers)
+	}
+	text := string(body)
+	if !strings.Contains(text, "server=10.1.1.1\n") || strings.Contains(text, "8.8.8.8") {
+		t.Fatalf("unexpected default DNS body: %s", text)
+	}
+	if !strings.Contains(text, "server=/nchu.edu.cn/10.1.1.1\n") {
+		t.Fatalf("missing campus rule: %s", text)
+	}
+}
+
+func TestNativeDNSCampusOnlyModeOmitsGlobalUpstreams(t *testing.T) {
+	newNativeKernel(t)
+	root := t.TempDir()
+	fakeLoadedDNS(t, root)
+
+	for _, tc := range []struct {
+		name string
+		dns  M
+	}{
+		{"explicit_campus_only_flag", M{"enabled": true, "campus_only": true, "servers": []string{"10.1.1.1"}, "campus_enabled": true, "snippet_dir": root}},
+		{"explicit_empty_servers", M{"enabled": true, "servers": []string{}, "campus_enabled": true, "snippet_dir": root}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runtime := filepath.Join(root, tc.name)
+			c := DefaultConfig()
+			c.DNS = tc.dns
+			res, err := ApplyDNS(c, runtime)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !boolean(res, "campus_only", false) || len(stringList(res["servers"])) != 0 {
+				t.Fatalf("unexpected campus_only apply result: %+v", res)
+			}
+			raw, err := os.ReadFile(filepath.Join(root, "srunfusion-dns.conf"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := string(raw)
+			if strings.Contains(body, "server=10.1.1.1\n") || strings.Contains(body, "server=8.8.8.8\n") {
+				t.Fatalf("campus_only leaked global server line: %s", body)
+			}
+			if !strings.Contains(body, "server=/nchu.edu.cn/10.1.1.1\n") || !strings.Contains(body, "rebind-domain-ok=/nchu.edu.cn/\n") {
+				t.Fatalf("campus_only missing campus rules: %s", body)
+			}
+			if err := CleanupDNS(c, runtime); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestNativeDNSCampusOnlyRejectsDisabledCampus(t *testing.T) {
+	for _, opts := range []M{
+		{"campus_only": true, "campus_enabled": false},
+		{"servers": []string{}, "campus_enabled": false},
+	} {
+		if _, _, err := dnsBody(opts); err == nil {
+			t.Fatalf("accepted invalid empty DNS config: %+v", opts)
+		}
+	}
+}

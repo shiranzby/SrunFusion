@@ -1400,7 +1400,12 @@ local function service_logs()
             end
             keep(string.format("%s 有线主状态=%s 会话=[%s]", stamp_str(st_info.mtime), tostring(st.state or "-"), table.concat(sess_parts, "; ")), "运行态", st_info.mtime)
             if type(st.dns) == "table" and (st.dns.state or type(st.dns.servers) == "table") then
-                local srvs = type(st.dns.servers) == "table" and table.concat(st.dns.servers, ", ") or "-"
+                local srvs
+                if st.dns.campus_only == true or (type(st.dns.servers) == "table" and #st.dns.servers == 0 and st.dns.campus_enabled ~= false) then
+                    srvs = "仅校内分流"
+                else
+                    srvs = type(st.dns.servers) == "table" and table.concat(st.dns.servers, ", ") or "-"
+                end
                 keep(string.format("%s DNS状态=%s 上游=[%s]", stamp_str(st_info.mtime), tostring(st.dns.state or "-"), srvs), "运行态", st_info.mtime)
             end
             if type(st.routing) == "table" and (st.routing.policy or type(st.routing.active) == "table") then
@@ -1828,6 +1833,26 @@ local function render(message, failed, draft, page, logs, logs_meta, advanced_se
         end
         time_bootstrap_protocol = preference_draft.time_bootstrap_protocol
     end
+    local raw_dns = type(pppoe_config.dns) == "table" and pppoe_config.dns or {}
+    local dns_servers_list = type(raw_dns.servers) == "table" and raw_dns.servers or {"10.1.1.1"}
+    local dns_domains_list = type(raw_dns.campus_domains) == "table" and #raw_dns.campus_domains > 0
+        and raw_dns.campus_domains or {"nchu.edu.cn"}
+    local dns_settings = {
+        enabled = raw_dns.enabled ~= false,
+        campus_only = raw_dns.campus_only == true or (type(raw_dns.servers) == "table" and #raw_dns.servers == 0 and raw_dns.campus_enabled ~= false),
+        servers = table.concat(dns_servers_list, ", "),
+        campus_server = type(raw_dns.campus_server) == "string" and raw_dns.campus_server ~= "" and raw_dns.campus_server or "10.1.1.1",
+        campus_domains = table.concat(dns_domains_list, ", ")
+    }
+    if type(preference_draft) == "table" and preference_draft.dns_enabled ~= nil then
+        dns_settings = {
+            enabled = preference_draft.dns_enabled == true,
+            campus_only = preference_draft.dns_campus_only == true,
+            servers = tostring(preference_draft.dns_servers or ""),
+            campus_server = tostring(preference_draft.dns_campus_server or "10.1.1.1"),
+            campus_domains = tostring(preference_draft.dns_campus_domains or "nchu.edu.cn")
+        }
+    end
     if type(preference_draft) == "table" and preference_draft.autostart_pppoe ~= nil then
         wired_autostart = preference_draft.autostart_pppoe
         wifi_autostart = preference_draft.autostart_wifi
@@ -2004,6 +2029,7 @@ local function render(message, failed, draft, page, logs, logs_meta, advanced_se
         routing_settings = routing_settings,
         resource_url = wired_account.resource_url ~= nil and wired_account.resource_url or resource_url,
         ipv6_settings = ipv6_settings,
+        dns_settings = dns_settings,
         time_sources = time_sources,
         time_bootstrap_protocol = time_bootstrap_protocol,
         wired_autostart = wired_autostart,
@@ -2336,6 +2362,13 @@ function save()
         if http.formvalue("time_bootstrap_protocol") ~= nil then
             settings.time_bootstrap_protocol = http.formvalue("time_bootstrap_protocol")
                 or existing_time.bootstrap_protocol or "srun3"
+        end
+        if http.formvalue("dns_settings_present") == "1" then
+            settings.dns_enabled = http.formvalue("dns_enabled") == "1"
+            settings.dns_campus_only = http.formvalue("dns_campus_only") == "1"
+            settings.dns_servers = http.formvalue("dns_servers") or ""
+            settings.dns_campus_server = http.formvalue("dns_campus_server") or ""
+            settings.dns_campus_domains = http.formvalue("dns_campus_domains") or ""
         end
         draft = {preferences = settings}
         ok, message = run_settings("preferences-save", settings)

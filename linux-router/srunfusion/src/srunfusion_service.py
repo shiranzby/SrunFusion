@@ -89,11 +89,22 @@ def preflight(config, pppd=DEFAULT_PPPD, plugin=DEFAULT_PLUGIN, which=find_comma
         required.add('dnsmasq')
         if not exists('/etc/init.d/dnsmasq'):
             raise OSError('缺少DNS服务 /etc/init.d/dnsmasq；现有连接保持')
-        servers = dns.get('servers', ['10.1.1.1', '8.8.8.8'])
-        if not servers:
-            raise ValueError('DNS已启用但未配置上游')
+        campus_enabled = dns.get('campus_enabled', True)
+        campus_only = bool(dns.get('campus_only', False))
+        if campus_only:
+            if not campus_enabled:
+                raise ValueError('仅校内域名分流模式需要启用校园DNS保护')
+            servers = []
+        elif 'servers' in dns and dns['servers'] is not None:
+            servers = dns['servers']
+            if not servers and not campus_enabled:
+                raise ValueError('DNS已启用但未配置上游')
+        else:
+            servers = ['10.1.1.1']
         for server in servers:
             ipaddress.ip_address(server)
+        if campus_enabled:
+            ipaddress.ip_address(dns.get('campus_server', '10.1.1.1'))
         configs = active_dnsmasq_configs() if dnsmasq_configs is None else dnsmasq_configs
         configured = []
         seen_configs = set()

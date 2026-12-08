@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/netip"
 	"os"
 	"regexp"
@@ -664,6 +665,132 @@ func runPreferencesSave(path string, r io.Reader) error {
 	if _, exists := timeCfg["refresh_seconds"]; !exists {
 		timeCfg["refresh_seconds"] = 1800
 	}
+
+	hasDNSUpdate := false
+	for _, k := range []string{"dns_enabled", "dns_campus_only", "dns_servers", "dns_campus_enabled", "dns_campus_server", "dns_campus_domains"} {
+		if _, exists := settings[k]; exists {
+			hasDNSUpdate = true
+			break
+		}
+	}
+	if hasDNSUpdate {
+		dnsCfg := M{}
+		for k, v := range c.DNS {
+			dnsCfg[k] = v
+		}
+		if raw, exists := settings["dns_enabled"]; exists {
+			if b, ok := raw.(bool); ok {
+				dnsCfg["enabled"] = b
+			} else {
+				dnsCfg["enabled"] = raw != nil
+			}
+		} else if _, exists := dnsCfg["enabled"]; !exists {
+			dnsCfg["enabled"] = true
+		}
+		if raw, exists := settings["dns_campus_enabled"]; exists {
+			if b, ok := raw.(bool); ok {
+				dnsCfg["campus_enabled"] = b
+			} else {
+				dnsCfg["campus_enabled"] = raw != nil
+			}
+		} else if _, exists := dnsCfg["campus_enabled"]; !exists {
+			dnsCfg["campus_enabled"] = true
+		}
+		if raw, exists := settings["dns_campus_only"]; exists {
+			campusOnly := false
+			if b, ok := raw.(bool); ok {
+				campusOnly = b
+			} else {
+				campusOnly = raw != nil
+			}
+			dnsCfg["campus_only"] = campusOnly
+			if campusOnly {
+				dnsCfg["campus_enabled"] = true
+			}
+		}
+		if raw, exists := settings["dns_servers"]; exists {
+			var servers []string
+			switch v := raw.(type) {
+			case string:
+				servers = uniqueWords(v)
+			case []any:
+				seen := map[string]bool{}
+				for _, item := range v {
+					s, ok := item.(string)
+					if !ok {
+						return errors.New("DNS 上游服务器格式无效")
+					}
+					s = strings.TrimSpace(s)
+					if s != "" && !seen[s] {
+						seen[s] = true
+						servers = append(servers, s)
+					}
+				}
+			default:
+				return errors.New("DNS 上游服务器格式无效")
+			}
+			for _, s := range servers {
+				if net.ParseIP(s) == nil {
+					return errors.New("DNS 上游服务器 IP 格式无效")
+				}
+			}
+			dnsCfg["servers"] = servers
+		}
+		if raw, exists := settings["dns_campus_server"]; exists {
+			s, ok := raw.(string)
+			if !ok {
+				return errors.New("校内 DNS 服务器格式无效")
+			}
+			s = strings.TrimSpace(s)
+			if s == "" {
+				s = "10.1.1.1"
+			}
+			if net.ParseIP(s) == nil {
+				return errors.New("校内 DNS 服务器 IP 格式无效")
+			}
+			dnsCfg["campus_server"] = s
+		}
+		if raw, exists := settings["dns_campus_domains"]; exists {
+			var domains []string
+			switch v := raw.(type) {
+			case string:
+				domains = uniqueWords(strings.ToLower(v))
+			case []any:
+				seen := map[string]bool{}
+				for _, item := range v {
+					s, ok := item.(string)
+					if !ok {
+						return errors.New("校内域名格式无效")
+					}
+					s = strings.Trim(strings.ToLower(strings.TrimSpace(s)), ".")
+					if s != "" && !seen[s] {
+						seen[s] = true
+						domains = append(domains, s)
+					}
+				}
+			default:
+				return errors.New("校内域名格式无效")
+			}
+			if len(domains) == 0 {
+				domains = []string{"nchu.edu.cn"}
+			}
+			for i, d := range domains {
+				d = strings.Trim(d, ".")
+				if !campusDomainPattern.MatchString(d) {
+					return errors.New("校内域名格式无效")
+				}
+				domains[i] = d
+			}
+			dnsCfg["campus_domains"] = domains
+		}
+		if boolean(dnsCfg, "enabled", false) {
+			if _, _, err := dnsBody(dnsCfg); err != nil {
+				return errors.New("DNS 配置无效：" + err.Error())
+			}
+		}
+		c.DNS = dnsCfg
+	}
+
 	c.Time = timeCfg
 	c.IPv6 = currentIPv6
 	return SaveConfig(path, c)

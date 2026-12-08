@@ -142,4 +142,30 @@ func TestSettingsCLIWorkflowsMatchPython(t *testing.T) {
 	if err != nil || text(resolved, "username", "") != "campus-user-1" || text(resolved, "password", "") != "campus-password-1" {
 		t.Fatalf("failed resolving pppoe credential reference: %+v (%v)", resolved, err)
 	}
+
+	// 5. preferences-save: campus_only DNS coexistence settings and invalid IP rejection.
+	dnsPref, _ := json.Marshal(M{
+		"dns_enabled":        true,
+		"dns_campus_only":    true,
+		"dns_servers":        "",
+		"dns_campus_server":  "10.1.1.1",
+		"dns_campus_domains": "nchu.edu.cn, campus.local",
+	})
+	if err := runPreferencesSave(pppoePath, bytes.NewReader(dnsPref)); err != nil {
+		t.Fatal(err)
+	}
+	cfg3, err := LoadConfig(pppoePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !boolean(cfg3.DNS, "campus_only", false) || !boolean(cfg3.DNS, "campus_enabled", false) {
+		t.Fatalf("dns campus_only not persisted: %+v", cfg3.DNS)
+	}
+	if got := stringList(cfg3.DNS["campus_domains"]); len(got) != 2 || got[1] != "campus.local" {
+		t.Fatalf("dns campus_domains mismatch: %+v", cfg3.DNS)
+	}
+	badDNS, _ := json.Marshal(M{"dns_enabled": true, "dns_campus_only": false, "dns_servers": "not-an-ip"})
+	if err := runPreferencesSave(pppoePath, bytes.NewReader(badDNS)); err == nil {
+		t.Fatal("accepted invalid DNS server in preferences-save")
+	}
 }

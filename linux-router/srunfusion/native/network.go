@@ -278,7 +278,11 @@ func (n *NetworkManager) preflight(sessions []Session, full bool) error {
 				}
 			}
 			if mask&0x00ff0000 != 0 && !owned {
-				return errors.New("another service owns overlapping connection marks; stop it before native activation")
+				ruleLine := strings.TrimSpace(line)
+				if m[2] == "" {
+					return fmt.Errorf("another service owns overlapping connection marks (reserved 0x00ff0000): %q; unmasked fwmark defaults to /0xffffffff — restrict external proxy plugins (e.g. OpenClash/Passwall) to /0xffff or stop the conflicting service before native activation", ruleLine)
+				}
+				return fmt.Errorf("another service owns overlapping connection marks (reserved 0x00ff0000): %q; stop the conflicting service or restrict its fwmark mask outside 0x00ff0000 before native activation", ruleLine)
 			}
 		}
 	}
@@ -317,7 +321,7 @@ func validPolicy(p string) bool {
 }
 
 var campusNATNetworks = []string{"10.1.1.1/32", "10.1.87.0/24", "10.1.88.0/24", "10.1.89.0/24"}
-var excludedIPv4 = []string{"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4"}
+var excludedIPv4 = []string{"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "198.18.0.0/15", "224.0.0.0/4", "240.0.0.0/4"}
 
 func iptablesClassifier(sessions []Session, policy, network string) string {
 	lines := []string{"*mangle", "-F SF_MARK"}
