@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OPENWRT = ROOT / "packaging" / "openwrt"
-CLI = ROOT / "dist" / "SrunFusion_1.0.1_linux_python.py"
+CLI = ROOT / "dist" / "SrunFusion_1.0.2_linux_python.py"
 SCRIPTS = OPENWRT / "packages" / "srunfusion" / "files" / "usr" / "share" / "srunfusion"
 LEASE_HOOK = (
     OPENWRT / "packages" / "srunfusion" / "files" / "etc" / "udhcpc.user.d"
@@ -720,7 +720,7 @@ class OpenWrtPackagingTests(unittest.TestCase):
         self.assertNotIn(b"\r", template_bytes)
         with tempfile.TemporaryDirectory() as local:
             out = Path(local)
-            source = ROOT / "dist" / "SrunFusion_1.0.1_linux_python.py"
+            source = ROOT / "dist" / "SrunFusion_1.0.2_linux_python.py"
             for pkg in ("srunfusion", "luci-app-srunfusion"):
                 ipk = BUILDER.build_package(pkg, "7.1-1", "all", source, output=out)
                 with tarfile.open(fileobj=io.BytesIO(gzip.decompress(ipk.read_bytes())), mode="r:*") as outer:
@@ -888,8 +888,8 @@ class OpenWrtPackagingTests(unittest.TestCase):
                     str(binary),
                 ]
                 self.assertEqual(BUILDER.main(), 0)
-                self.assertTrue((out / "SrunFusion_1.0.1-1_aarch64_cortex-a53.ipk").is_file())
-                self.assertTrue((out / "SrunFusion_1.0.1-1_luci_all.ipk").is_file())
+                self.assertTrue((out / "SrunFusion_1.0.2-1_aarch64_cortex-a53.ipk").is_file())
+                self.assertTrue((out / "SrunFusion_1.0.2-1_luci_all.ipk").is_file())
             finally:
                 sys.argv = old_argv
                 BUILDER.OUTPUT = old_out

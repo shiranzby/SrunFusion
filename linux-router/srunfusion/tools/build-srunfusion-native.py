@@ -52,7 +52,7 @@ def main():
     parser.add_argument('--jobs', type=int, default=2)
     args = parser.parse_args()
     go = shutil.which('go') or r'C:\Program Files\Go\bin\go.exe'
-    release = ROOT / 'dist/SrunFusion-Native-1.0.1'
+    release = ROOT / 'dist/SrunFusion-Native-1.0.2'
     release.mkdir(parents=True, exist_ok=True)
     selected = [row for row in TARGETS if not args.targets or row[0] in args.targets]
     if args.targets and len(selected) != len(set(args.targets)):
@@ -82,7 +82,7 @@ def main():
                   'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(), **elf,
                   'source_fingerprint': fingerprint,
                   'execution_status': 'cross-compiled-not-device-verified'}
-        archive = release / ('SrunFusion_1.0.1_' + name.replace('linux-', 'linux_') + '.tar.gz')
+        archive = release / ('SrunFusion_1.0.2_' + name.replace('linux-', 'linux_') + '.tar.gz')
         with tarfile.open(archive, 'w:gz') as stream:
             info = tarfile.TarInfo('SrunFusion'); info.size = len(data); info.mode = 0o755
             import io
@@ -99,9 +99,9 @@ def main():
         saved = release / row[0] / 'build.json'
         if saved.exists():
             all_records.append(json.loads(saved.read_text()))
-    python_release = ROOT / 'dist/SrunFusion_1.0.1_linux_python.py'
+    python_release = ROOT / 'dist/SrunFusion_1.0.2_linux_python.py'
     python_sha256 = hashlib.sha256(python_release.read_bytes()).hexdigest() if python_release.exists() else ''
-    manifest = {'version': '1.0.1', 'go_version': subprocess.check_output([go, 'version'], text=True).strip(),
+    manifest = {'version': '1.0.2', 'go_version': subprocess.check_output([go, 'version'], text=True).strip(),
                 'source_fingerprint': fingerprint, 'source_files_sha256': source_files,
                 'python_reference_sha256': python_sha256,
                 'runtime_dependencies': 'no Python, no cgo/libc shared libraries; requires firmware networking capabilities',

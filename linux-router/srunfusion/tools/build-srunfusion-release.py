@@ -35,10 +35,10 @@ def build(destination=None):
                   '_sfentry = (\n' + ''.join('    ' + repr(line) + '\n' for line in entry.splitlines(keepends=True)) + ')\n'
                   'exec(compile(_sfentry, __file__ + ":entry", "exec"), globals())\n')
     ast.parse(standalone, feature_version=(3, 9))
-    generated = ROOT / 'dist/SrunFusion_1.0.1_linux_python.py'
+    generated = ROOT / 'dist/SrunFusion_1.0.2_linux_python.py'
     generated.parent.mkdir(exist_ok=True)
     generated.write_text(standalone, encoding='utf8', newline='\n')
-    release = ROOT / 'dist/SrunFusion-1.0.1'
+    release = ROOT / 'dist/SrunFusion-1.0.2'
     # This is the verified generated directory, never a source/user directory.
     if release.is_symlink() or release.resolve().parent != (ROOT / 'dist').resolve():
         raise ValueError('Unexpected generated release path')
@@ -52,22 +52,22 @@ def build(destination=None):
     config = ROOT / 'packaging/config.example.json'
     if config.exists():
         shutil.copyfile(config, release / config.name)
-    manifest = {'version': '1.0.1', 'distribution': 'single-python-file', 'credentials_included': False,
+    manifest = {'version': '1.0.2', 'distribution': 'single-python-file', 'credentials_included': False,
                 'files': {str(path.relative_to(release)).replace('\\', '/'): hashlib.sha256(path.read_bytes()).hexdigest()
                           for path in release.rglob('*') if path.is_file() and path.name != 'manifest.json'}}
-    assert [path.name for path in release.rglob('*.py')] == ['SrunFusion_1.0.1_linux_python.py']
+    assert [path.name for path in release.rglob('*.py')] == ['SrunFusion_1.0.2_linux_python.py']
     (release / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
-    archive = ROOT / 'dist/SrunFusion-1.0.1.zip'
+    archive = ROOT / 'dist/SrunFusion-1.0.2.zip'
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as stream:
         for path in sorted(release.rglob('*')):
             if path.is_file():
-                name = 'SrunFusion-1.0.1/' + str(path.relative_to(release)).replace('\\', '/')
+                name = 'SrunFusion-1.0.2/' + str(path.relative_to(release)).replace('\\', '/')
                 info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
                 info.compress_type = zipfile.ZIP_DEFLATED
                 info.external_attr = 0o100644 << 16
                 stream.writestr(info, path.read_bytes())
     with zipfile.ZipFile(archive) as stream:
-        assert [name for name in stream.namelist() if name.endswith('.py')] == ['SrunFusion-1.0.1/SrunFusion_1.0.1_linux_python.py']
+        assert [name for name in stream.namelist() if name.endswith('.py')] == ['SrunFusion-1.0.2/SrunFusion_1.0.2_linux_python.py']
     if destination:
         shutil.copyfile(archive, destination)
     return {'standalone': str(generated), 'standalone_sha256': hashlib.sha256(generated.read_bytes()).hexdigest(),

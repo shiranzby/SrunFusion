@@ -8,7 +8,7 @@ macOS 原生桌面端（Rust + SwiftUI/AppKit Universal2）<br>
 Linux / OpenWrt Go 版 · Python 版<br>
 OpenWrt LuCI 控制面板
 
-[![Version](https://img.shields.io/badge/release-v1.0.1-0078D4?style=flat-square)](https://github.com/shiranzby/SrunFusion/releases/tag/v1.0.1)
+[![Version](https://img.shields.io/badge/release-v1.0.2-0078D4?style=flat-square)](https://github.com/shiranzby/SrunFusion/releases/tag/v1.0.2)
 [![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/license-CC%20BY--NC--SA%204.0-D97706?style=flat-square)](LICENSE)<br>
 [![Windows](https://img.shields.io/badge/Windows-Rust%20%2B%20Direct2D-0078D4?style=flat-square)](windows-client/srunfusion/README.md)
 [![macOS](https://img.shields.io/badge/macOS-Universal2%20SwiftUI-111827?style=flat-square)](macos-client/srunfusion/README.md)
@@ -27,9 +27,9 @@ OpenWrt LuCI 控制面板
 | --- | --- | --- | --- | --- |
 | **Windows 桌面端 (`SrunFusion`)** | `v1.0.0` | — | Windows 10/11 **x64**（`2.16 MB`）& **ARM64**（`1.86 MB`）免安装绿色单文件，零外部运行库 | Rust + Win32 + Direct2D 原生客户端，支持有线 PPPoE、无线 DHCP + Portal、校外 VPN、实时流量曲线与自定义主题壁纸 |
 | **macOS 桌面端 (`SrunFusion`)** | `v1.0.0` | — | macOS 13+ Apple Silicon & Intel Universal2（`SrunFusion_1.0.0_macos_universal.dmg` **`3.41 MB`** / `.app` `8.3 MB`；校外 VPN 另按需 `brew install openssl@3`） | Rust 静态核心 + 纯 SwiftUI / AppKit 原生渲染，复用核心协议栈与 Keychain 加密，**已在 GitHub Actions `macos-latest` 完成实机编译与全部核心单测，待校内实体 Mac 联调** |
-| **Linux / OpenWrt · Go 原生版（推荐）** | `v1.0.1` | `1.0.1-1`（按 CPU 架构） | **零 Python**；固件仅需 `ppp`、`ppp-mod-pppoe`、`curl`（无线另需 `iw`、`wpa_cli`、`ubus`） | 纯 Go 标准库 `CGO_ENABLED=0` 静态 ELF 单文件（覆盖 14 架构），低内存占用（约 6–11 MB RSS），完整支持有线、无线、双链路聚合与 LuCI 控制 |
-| **Linux / OpenWrt · Python 通用版** | `v1.0.1` | `1.0.1-1`（`all` 全架构） | `python3-light`、`ppp`、`ppp-mod-pppoe`、`curl` | 单文件通用 Python 3 实现及全架构兼容 IPK，与 Go 原生版共用完全一致的配置 schema 与 LuCI 前端 |
-| **OpenWrt Web 界面 (`luci-app-srunfusion`)** | `v1.0.1` | `1.0.1-1`（`all`） | `luci-base`、`luci-compat`、`luci-lib-nixio`、`luci-lib-jsonc`、`srunfusion` | 「服务 → SrunFusion 校园网」响应式三标签页，自动优先调用 `/usr/bin/srunfusion` 原生内核，仅缺失时回退 Python |
+| **Linux / OpenWrt · Go 原生版（推荐）** | `v1.0.2` | `1.0.2-1`（按 CPU 架构） | **零 Python**；固件仅需 `ppp`、`ppp-mod-pppoe`、`curl`（无线另需 `iw`、`wpa_cli`、`ubus`） | 纯 Go 标准库 `CGO_ENABLED=0` 静态 ELF 单文件（覆盖 14 架构），低内存占用（约 6–11 MB RSS），完整支持有线、无线、双链路聚合与 LuCI 控制 |
+| **Linux / OpenWrt · Python 通用版** | `v1.0.2` | `1.0.2-1`（`all` 全架构） | `python3-light`、`ppp`、`ppp-mod-pppoe`、`curl` | 单文件通用 Python 3 实现及全架构兼容 IPK，与 Go 原生版共用完全一致的配置 schema 与 LuCI 前端 |
+| **OpenWrt Web 界面 (`luci-app-srunfusion`)** | `v1.0.2` | `1.0.2-1`（`all`） | `luci-base`、`luci-compat`、`luci-lib-nixio`、`luci-lib-jsonc`、`srunfusion` | 「服务 → SrunFusion 校园网」响应式三标签页，自动优先调用 `/usr/bin/srunfusion` 原生内核，仅缺失时回退 Python |
 
 ---
 

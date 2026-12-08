@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-srunfusion
-PKG_VERSION:=1.0.1
+PKG_VERSION:=1.0.2
 PKG_RELEASE:=1
 PKG_MAINTAINER:=shiran
 PKG_LICENSE:=CC-BY-NC-SA-4.0
@@ -12,7 +12,7 @@ define Package/luci-app-srunfusion
   SECTION:=luci
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
-  TITLE:=LuCI support for SrunFusion v1.0.1
+  TITLE:=LuCI support for SrunFusion v1.0.2
   DEPENDS:=+luci-base +luci-compat +luci-lib-nixio +luci-lib-jsonc +srunfusion
   PKGARCH:=all
 endef
