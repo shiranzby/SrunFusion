@@ -145,11 +145,14 @@ func TestSettingsCLIWorkflowsMatchPython(t *testing.T) {
 
 	// 5. preferences-save: campus_only DNS coexistence settings and invalid IP rejection.
 	dnsPref, _ := json.Marshal(M{
-		"dns_enabled":        true,
-		"dns_campus_only":    true,
-		"dns_servers":        "",
-		"dns_campus_server":  "10.1.1.1",
-		"dns_campus_domains": "nchu.edu.cn, campus.local",
+		"dns_enabled":                true,
+		"dns_campus_only":            true,
+		"dns_servers":                "",
+		"dns_campus_server":          "10.1.1.1",
+		"dns_campus_domains":         "nchu.edu.cn, campus.local",
+		"dns_openclash_sync":         true,
+		"dns_openclash_direct_rules": false,
+		"dns_openclash_edu_fallback": true,
 	})
 	if err := runPreferencesSave(pppoePath, bytes.NewReader(dnsPref)); err != nil {
 		t.Fatal(err)
@@ -158,8 +161,8 @@ func TestSettingsCLIWorkflowsMatchPython(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !boolean(cfg3.DNS, "campus_only", false) || !boolean(cfg3.DNS, "campus_enabled", false) {
-		t.Fatalf("dns campus_only not persisted: %+v", cfg3.DNS)
+	if !boolean(cfg3.DNS, "campus_only", false) || !boolean(cfg3.DNS, "campus_enabled", false) || !boolean(cfg3.DNS, "openclash_sync", false) || boolean(cfg3.DNS, "openclash_direct_rules", true) || !boolean(cfg3.DNS, "openclash_edu_fallback", false) {
+		t.Fatalf("dns coexistence flags not persisted: %+v", cfg3.DNS)
 	}
 	if got := stringList(cfg3.DNS["campus_domains"]); len(got) != 2 || got[1] != "campus.local" {
 		t.Fatalf("dns campus_domains mismatch: %+v", cfg3.DNS)

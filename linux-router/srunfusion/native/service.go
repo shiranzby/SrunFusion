@@ -190,6 +190,7 @@ func Doctor(c *Config) M {
 			missing = append(missing, "odhcpd")
 		}
 	}
+	report["openclash"] = InspectOpenClash(c)
 	report["missing"] = missing
 	report["ready"] = len(missing) == 0 && cap["physical_interface"] == true && RootUser()
 	return report

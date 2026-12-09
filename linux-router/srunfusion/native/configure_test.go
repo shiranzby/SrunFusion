@@ -219,4 +219,11 @@ func TestConfigureDNSCampusOnlyMenuToggle(t *testing.T) {
 	if boolean(c2.DNS, "campus_only", true) {
 		t.Fatalf("campus_only not disabled via menu: %+v", c2.DNS)
 	}
+	c3, out3 := runConfigTest(t, path, []string{"8", "8", "y", "n", "y", "0"}, nil)
+	if !boolean(c3.DNS, "openclash_sync", false) || boolean(c3.DNS, "openclash_direct_rules", true) || !boolean(c3.DNS, "openclash_edu_fallback", false) {
+		t.Fatalf("openclash menu options mismatch: %+v", c3.DNS)
+	}
+	if !strings.Contains(out3, "OpenClash共存: 开启") {
+		t.Fatalf("missing OpenClash summary in menu output: %s", out3)
+	}
 }

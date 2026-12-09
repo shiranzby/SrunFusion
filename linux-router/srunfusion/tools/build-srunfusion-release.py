@@ -7,7 +7,8 @@ import shutil
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULES = ['srunfusion_core', 'srunfusion_time', 'srunfusion_routing', 'srunfusion_ipv6', 'srunfusion_dns',
+MODULES = ['srunfusion_core', 'srunfusion_time', 'srunfusion_routing', 'srunfusion_ipv6',
+           'srunfusion_openclash', 'srunfusion_dns',
            'srunfusion_terminal', 'srunfusion_service', 'srunfusion_config', 'srunfusion_wifi',
            'srunfusion_portal', 'srunfusion_wireless']
 

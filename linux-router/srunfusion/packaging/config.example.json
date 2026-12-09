@@ -42,7 +42,10 @@
     "servers": ["10.1.1.1"],
     "campus_enabled": true,
     "campus_server": "10.1.1.1",
-    "campus_domains": ["nchu.edu.cn"]
+    "campus_domains": ["nchu.edu.cn"],
+    "openclash_sync": false,
+    "openclash_direct_rules": true,
+    "openclash_edu_fallback": false
   },
   "ipv6": {
     "mode": "auto",

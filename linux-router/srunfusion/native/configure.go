@@ -119,6 +119,18 @@ func configHeader(c *Config, title string, out io.Writer) {
 		protection = "随本服务DNS配置关闭"
 	}
 	fmt.Fprintf(out, "  校园DNS保护: %s / %s → %s\n", protection, strings.Join(domains, ", "), text(c.DNS, "campus_server", "10.1.1.1"))
+	ocSummary := "关闭"
+	if boolean(c.DNS, "openclash_sync", false) {
+		tags := []string{"policy+fake-ip"}
+		if boolean(c.DNS, "openclash_direct_rules", true) {
+			tags = append(tags, "校内直连")
+		}
+		if boolean(c.DNS, "openclash_edu_fallback", false) {
+			tags = append(tags, "+.edu.cn")
+		}
+		ocSummary = "开启（" + strings.Join(tags, " / ") + "）"
+	}
+	fmt.Fprintln(out, "  OpenClash共存: "+ocSummary)
 	sources := configuredTimeSources(c)
 	mode = "自定义取时"
 	if strings.Join(sources, "\x00") == strings.Join(campusTimeSources, "\x00") {
@@ -470,7 +482,7 @@ var campusDomainPattern = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z
 
 func dnsSettings(c *Config, ui configUI) error {
 	configHeader(c, "DNS配置", ui.Out)
-	fmt.Fprintln(ui.Out, "普通DNS不要求10.1.1.1排在第一；校园域名由校园DNS定向解析。\n校园网外网53端口常被阻断，默认仅保留10.1.1.1；如使用 OpenClash/MosDNS 建议开启“仅校内域名分流”。\n1) 启用本服务的DNS配置\n2) 由原系统管理DNS\n3) 自定义普通上游DNS服务器\n4) 校园内网保护开关\n5) 校园域名与DNS服务器\n6) 恢复默认DNS\n7) 仅校内域名分流开关（兼容 OpenClash/MosDNS）\n0) 返回")
+	fmt.Fprintln(ui.Out, "普通DNS不要求10.1.1.1排在第一；校园域名由校园DNS定向解析。\n校园网外网53端口常被阻断，默认仅保留10.1.1.1；如使用 OpenClash/MosDNS 建议开启“仅校内域名分流”。\n1) 启用本服务的DNS配置\n2) 由原系统管理DNS\n3) 自定义普通上游DNS服务器\n4) 校园内网保护开关\n5) 校园域名与DNS服务器\n6) 恢复默认DNS\n7) 仅校内域名分流开关（兼容 OpenClash/MosDNS）\n8) OpenClash 共存同步开关（nameserver-policy / fake-ip-filter / 校内直连）\n0) 返回")
 	choice, err := ui.Ask("请选择: ")
 	if err != nil {
 		return err
@@ -543,6 +555,25 @@ func dnsSettings(c *Config, ui configUI) error {
 			c.DNS["campus_enabled"] = true
 		} else if len(stringList(c.DNS["servers"])) == 0 {
 			c.DNS["servers"] = append([]string(nil), defaultDNSServers...)
+		}
+	case "8":
+		answer, e := ui.Ask("启用 OpenClash 校园共存同步（受管区块，停用自动回滚）？[y/N]: ")
+		if e != nil {
+			return e
+		}
+		enabled := strings.ToLower(answer) == "y"
+		c.DNS["openclash_sync"] = enabled
+		if enabled {
+			directAns, e := ui.Ask("同时同步校内直连规则（openclash_custom_rules.list）？[Y/n]: ")
+			if e != nil {
+				return e
+			}
+			c.DNS["openclash_direct_rules"] = strings.ToLower(directAns) != "n"
+			eduAns, e := ui.Ask("附带 +.edu.cn 教育网兜底分流？[y/N]: ")
+			if e != nil {
+				return e
+			}
+			c.DNS["openclash_edu_fallback"] = strings.ToLower(eduAns) == "y"
 		}
 	}
 	return nil

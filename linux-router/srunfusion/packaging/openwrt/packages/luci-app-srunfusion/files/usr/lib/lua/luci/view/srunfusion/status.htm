@@ -96,7 +96,14 @@ local ipv6_settings = ipv6_settings or {
 }
 local dns_settings = dns_settings or {
     enabled = true, campus_only = false, servers = "10.1.1.1",
-    campus_server = "10.1.1.1", campus_domains = "nchu.edu.cn"
+    campus_server = "10.1.1.1", campus_domains = "nchu.edu.cn",
+    openclash_sync = false, openclash_direct_rules = true, openclash_edu_fallback = false
+}
+local openclash_diag = type(openclash_diag) == "table" and openclash_diag or {
+    installed = false, synced = false, campus_only = false,
+    custom_name_policy = "", custom_fakeip_filter = "",
+    enable_custom_clash_rules = "", enable_meta_sniffer = "",
+    fwmark_conflicts = {}, warnings = {}
 }
 local current_page = page or "network"
 if current_page ~= "network" and current_page ~= "monitor" and current_page ~= "logs" then
@@ -1852,7 +1859,43 @@ local summary_ipv6 = type(monitor_pppoe_summary.ipv6) == "table" and #monitor_pp
               </div>
             </div>
           </div>
-          <span class="cbi-value-description"><%:透明代理共存：已自动跳过 Fake-IP（198.18.0.0/15）并保留连接标记 0x00ff0000；外部代理规则请使用 /0xffff 掩码。%></span>
+          <div class="cbi-value">
+            <div class="cbi-value-field">
+              <label><input type="checkbox" id="srunfusion-dns-openclash-sync" name="dns_openclash_sync"
+                value="1" <%=dns_settings.openclash_sync and "checked" or ""%>> <%:启用 OpenClash 校园共存同步（受管区块写入 nameserver-policy / fake-ip-filter，停用自动回滚）%></label>
+            </div>
+          </div>
+          <div class="cbi-value">
+            <div class="cbi-value-field">
+              <label><input type="checkbox" id="srunfusion-dns-openclash-direct" name="dns_openclash_direct_rules"
+                value="1" <%=dns_settings.openclash_direct_rules and "checked" or ""%>> <%:同步校内直连规则（openclash_custom_rules.list，按原有缩进插入）%></label>
+            </div>
+          </div>
+          <div class="cbi-value">
+            <div class="cbi-value-field">
+              <label><input type="checkbox" id="srunfusion-dns-openclash-edu" name="dns_openclash_edu_fallback"
+                value="1" <%=dns_settings.openclash_edu_fallback and "checked" or ""%>> <%:附带 +.edu.cn 教育网兜底分流%></label>
+            </div>
+          </div>
+          <div class="srunfusion-subpanel-box" id="srunfusion-openclash-diag">
+            <div class="srunfusion-subpanel-head"><strong><%:OpenClash 共存诊断（只读）%></strong></div>
+            <div class="cbi-value-description">
+              OpenClash：<%=openclash_diag.installed and "已安装" or "未检测到"%> ·
+              受管同步：<%=openclash_diag.synced and "已写入" or "未同步"%> ·
+              campus_only：<%=openclash_diag.campus_only and "开启" or "关闭"%>
+              <% if openclash_diag.installed then %>
+              <br>UCI：custom_name_policy=<%=escape(openclash_diag.custom_name_policy ~= "" and openclash_diag.custom_name_policy or "-")%> ·
+              custom_fakeip_filter=<%=escape(openclash_diag.custom_fakeip_filter ~= "" and openclash_diag.custom_fakeip_filter or "-")%> ·
+              custom_rules=<%=escape(openclash_diag.enable_custom_clash_rules ~= "" and openclash_diag.enable_custom_clash_rules or "-")%> ·
+              meta_sniffer=<%=escape(openclash_diag.enable_meta_sniffer ~= "" and openclash_diag.enable_meta_sniffer or "-")%>
+              <% end %>
+              <br>fwmark 冲突：<%=(#(openclash_diag.fwmark_conflicts or {}) > 0) and escape(table.concat(openclash_diag.fwmark_conflicts, "；")) or "无"%>
+              <% for _, warn in ipairs(openclash_diag.warnings or {}) do %>
+              <br>提示：<%=escape(warn)%>
+              <% end %>
+            </div>
+          </div>
+          <span class="cbi-value-description"><%:透明代理共存：已自动跳过 Fake-IP（198.18.0.0/15）并保留连接标记 0x00ff0000；外部代理规则请使用 /0xffff 掩码。同步后请按需重启 OpenClash 生效，本程序不修改 /etc/init.d/openclash。%></span>
         </section>
       </div>
       <div class="cbi-page-actions srunfusion-actions" style="margin-top:.55rem;">

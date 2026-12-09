@@ -397,7 +397,7 @@ func (m *Manager) reconcile() error {
 	signature := string(signatureBytes)
 	routingBytes, _ := json.Marshal(routingSessions)
 	routingSig := string(routingBytes)
-	dnsPending := len(active) > 0 && boolean(m.Config.DNS, "enabled", false) && text(object(m.state["dns"]), "state", "") != "applied" && Mono()-m.lastDNSAttempt >= 10
+	dnsPending := len(active) > 0 && (boolean(m.Config.DNS, "enabled", false) || boolean(m.Config.DNS, "openclash_sync", false)) && text(object(m.state["dns"]), "state", "") != "applied" && text(object(m.state["dns"]), "state", "") != "preserved" && Mono()-m.lastDNSAttempt >= 10
 	if routingSig != m.lastRoutingSignature {
 		state, err := m.Network.Apply(routingSessions, boolean(m.Config.Routing, "enabled", false))
 		if err != nil {

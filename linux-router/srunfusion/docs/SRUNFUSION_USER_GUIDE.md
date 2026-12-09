@@ -147,7 +147,10 @@ IPv6 共享优先使用校园下发的 PD。没有 PD 时可以使用已配置�
 1. **Fake-IP 自动跳过**：多线分类链（iptables `SF_MARK` / nftables `classify`）已默认排除 `198.18.0.0/15`（RFC2544 / Mihomo / sing-box Fake-IP 网段），避免透明代理 `REDIRECT` / `TPROXY` 连接被打上多线 `CONNMARK`。
 2. **`fwmark` 位段隔离（`0x00ff0000`）**：SrunFusion 仅占用连接标记的 `0x00ff0000` 位段。若外部代理插件（如 `luci-app-openclash`）添加了无掩码的 `ip rule add fwmark 0x162 table 354`（内核默认掩码 `0xffffffff`），预检会拒绝激活并输出冲突规则原文；请将外部代理的 `fwmark` 规则限定为非重叠掩码（如 `0x162/0xffff`）即可零冲突按位共存。
 3. **仅校内域名分流（`campus_only`）**：使用 OpenClash（接管 `dnsmasq` 上游至 `127.0.0.1#7874`）或 MosDNS 时，可在终端菜单 **DNS 配置 → 7) 仅校内域名分流开关**、LuCI **全局高级设置 → 校园 DNS 与代理共存** 或 `/etc/srunfusion/config.json` 中设置 `"campus_only": true`（或显式 `"servers": []`）。启用后 `srunfusion-dns.conf` 仅写入 `server=/<校内域名>/10.1.1.1` 与 `rebind-domain-ok`，不再写入全局 `server=` 行，避免与代理 DNS 并发抢答。
-4. **路由器本机 `OUTPUT` 流量边界**：`SF_MARK` 仅挂载在 `PREROUTING -i <lan> -s <lan_subnet>` 负责局域网转发流量多线均衡；路由器本机进程（如 OpenClash / EasyTier / 守护探针）经 `OUTPUT` 发起的连接有意保持走主路由默认口或源地址绑定出口，避免干扰代理自身的防环标记与校内探针源路由。
+4. **OpenClash / Mihomo 受管钩子同步（默认关闭，按需开启）**：当路由器上 OpenClash 开启 DNS 劫持（`:53 -> 7874`）或 Mihomo 在 Fake-IP / 嗅探路径内部解析时，流量会绕过 `dnsmasq`。可在终端菜单 **DNS 配置 → 8) OpenClash 共存同步开关**、LuCI **校园 DNS 与代理共存** 或配置中开启 `"openclash_sync": true`：
+   - 以 `# BEGIN SRUNFUSION MANAGED` / `# END SRUNFUSION MANAGED` 受管区块安全写入 `/etc/openclash/custom/openclash_custom_domain_dns_policy.list`（动态同步 `campus_domains` → `campus_server` 以及 `*.lan` / `*.local` → `127.0.0.1:53`，自动跳过用户已有键避免 YAML 重键）、`/etc/openclash/custom/openclash_custom_fake_filter.list`（去重追加 `+<campus_domain>`）及可选 `/etc/openclash/custom/openclash_custom_rules.list`（`"openclash_direct_rules": true` 时按既有缩进在 `rules:` 下插入校内 `DIRECT` 规则）；可选 `"openclash_edu_fallback": true` 追加 `+.edu.cn` 教育网兜底。
+   - 同步通过 CAS 快照记录 UCI `custom_name_policy` / `custom_fakeip_filter` / `enable_custom_clash_rules` 旧值至 `/var/run/srunfusion/openclash.json`；未安装 OpenClash 或关闭开关时绝不改动外部文件，停用或停止服务时干净移除受管区块并恢复原有 UCI 状态（保留用户外部改动）。不修改 `/etc/init.d/openclash`，同步后请按需重启 OpenClash 生效。
+5. **路由器本机 `OUTPUT` 与客户端代理边界**：`SF_MARK` 仅挂载在 `PREROUTING -i <lan> -s <lan_subnet>` 负责局域网转发流量多线均衡，不拦截路由器本机 `OUTPUT` 进程。若终端自身运行独立 Mihomo/Clash 客户端（如浏览器插件内嵌核心、Sparkle / Clash Verge）或离开路由器直连校园网，客户端自身仍需维护对应校内域名的 `nameserver-policy` 与 `fake-ip-filter`。
 
 ## OpenWrt IPK 与 LuCI
 

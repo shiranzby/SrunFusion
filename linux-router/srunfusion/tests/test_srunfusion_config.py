@@ -176,6 +176,11 @@ class ConfigurationTests(unittest.TestCase):
         self.assertIn('仅校内域名分流', text)
         config2, text2, prompts2 = self.run_menu(['8', '7', 'n', '0'])
         self.assertFalse(config2['dns']['campus_only'])
+        config3, text3, prompts3 = self.run_menu(['8', '8', 'y', 'n', 'y', '0'])
+        self.assertTrue(config3['dns']['openclash_sync'])
+        self.assertFalse(config3['dns']['openclash_direct_rules'])
+        self.assertTrue(config3['dns']['openclash_edu_fallback'])
+        self.assertIn('OpenClash共存: 开启', text3)
 
     def test_invalid_device_number_discards_partial_changes(self):
         config, text, prompts = self.run_menu(['6', '3', '2', '99', '0'])

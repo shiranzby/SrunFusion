@@ -1673,6 +1673,65 @@ local function wired_summary(pppoe, sessions)
     return summary
 end
 
+local function trim_text(value)
+    return tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", "")
+end
+
+local function probe_openclash_coexistence(pppoe_config, dns_settings)
+    local diag = {
+        installed = false,
+        synced = fs.access("/var/run/srunfusion/openclash.json") == true,
+        campus_only = dns_settings and dns_settings.campus_only == true or false,
+        custom_name_policy = "",
+        custom_fakeip_filter = "",
+        enable_custom_clash_rules = "",
+        enable_meta_sniffer = "",
+        fwmark_conflicts = {},
+        warnings = {}
+    }
+    if fs.access("/etc/config/openclash") or fs.access("/etc/openclash/custom") then
+        diag.installed = true
+        local function read_oc_uci(opt)
+            return trim_text(sys.exec("uci -q get openclash.config." .. opt .. " 2>/dev/null"))
+        end
+        diag.custom_name_policy = read_oc_uci("custom_name_policy")
+        diag.custom_fakeip_filter = read_oc_uci("custom_fakeip_filter")
+        diag.enable_custom_clash_rules = read_oc_uci("enable_custom_clash_rules")
+        diag.enable_meta_sniffer = read_oc_uci("enable_meta_sniffer")
+        if dns_settings and dns_settings.enabled and not diag.campus_only then
+            diag.warnings[#diag.warnings + 1] = "检测到 OpenClash：建议勾选“仅校内域名分流”，避免 dnsmasq 与代理 DNS 抢答。"
+        end
+        if diag.enable_meta_sniffer ~= "1" then
+            diag.warnings[#diag.warnings + 1] = "建议在 OpenClash 中开启域名嗅探（enable_meta_sniffer=1）提升校内分流准确度。"
+        end
+    end
+    local rules_out = sys.exec("ip -4 rule show 2>/dev/null") or ""
+    for line in rules_out:gmatch("[^\r\n]+") do
+        local trimmed = trim_text(line)
+        local lower = trimmed:lower()
+        local is_own = lower:match("^1[13][0-2]%d%d:.*fwmark%s+%S+/0x0*ff0000.*lookup%s+1[78][1-3]%d%d") ~= nil
+        if not is_own then
+            local val_str, mask_str = lower:match("fwmark%s+(0x[0-9a-f]+)/(0x[0-9a-f]+)")
+            if not val_str then
+                val_str, mask_str = lower:match("fwmark%s+(%d+)/(%d+)")
+            end
+            if not val_str then
+                val_str = lower:match("fwmark%s+(0x[0-9a-f]+)") or lower:match("fwmark%s+(%d+)")
+            end
+            if val_str then
+                local mask = mask_str and tonumber(mask_str) or 4294967295
+                if mask and (math.floor(mask / 65536) % 256) ~= 0 then
+                    diag.fwmark_conflicts[#diag.fwmark_conflicts + 1] = trimmed
+                end
+            end
+        end
+    end
+    if #diag.fwmark_conflicts > 0 then
+        diag.warnings[#diag.warnings + 1] = "检测到与 0x00ff0000 重叠的 fwmark 规则，请确保外部代理规则带有 /0xffff 掩码。"
+    end
+    return diag
+end
+
 local function monitor_snapshot(running, wired, wireless_installed, pppoe, wireless,
         physical_interface, detected_physical)
     local physical = physical_interface == "auto" and detected_physical or physical_interface
@@ -1842,7 +1901,10 @@ local function render(message, failed, draft, page, logs, logs_meta, advanced_se
         campus_only = raw_dns.campus_only == true or (type(raw_dns.servers) == "table" and #raw_dns.servers == 0 and raw_dns.campus_enabled ~= false),
         servers = table.concat(dns_servers_list, ", "),
         campus_server = type(raw_dns.campus_server) == "string" and raw_dns.campus_server ~= "" and raw_dns.campus_server or "10.1.1.1",
-        campus_domains = table.concat(dns_domains_list, ", ")
+        campus_domains = table.concat(dns_domains_list, ", "),
+        openclash_sync = raw_dns.openclash_sync == true,
+        openclash_direct_rules = raw_dns.openclash_direct_rules ~= false,
+        openclash_edu_fallback = raw_dns.openclash_edu_fallback == true
     }
     if type(preference_draft) == "table" and preference_draft.dns_enabled ~= nil then
         dns_settings = {
@@ -1850,9 +1912,14 @@ local function render(message, failed, draft, page, logs, logs_meta, advanced_se
             campus_only = preference_draft.dns_campus_only == true,
             servers = tostring(preference_draft.dns_servers or ""),
             campus_server = tostring(preference_draft.dns_campus_server or "10.1.1.1"),
-            campus_domains = tostring(preference_draft.dns_campus_domains or "nchu.edu.cn")
+            campus_domains = tostring(preference_draft.dns_campus_domains or "nchu.edu.cn"),
+            openclash_sync = preference_draft.dns_openclash_sync == true,
+            openclash_direct_rules = preference_draft.dns_openclash_direct_rules == true,
+            openclash_edu_fallback = preference_draft.dns_openclash_edu_fallback == true
         }
     end
+    local openclash_diag = (page or "network") == "network"
+        and probe_openclash_coexistence(pppoe_config, dns_settings) or nil
     if type(preference_draft) == "table" and preference_draft.autostart_pppoe ~= nil then
         wired_autostart = preference_draft.autostart_pppoe
         wifi_autostart = preference_draft.autostart_wifi
@@ -2030,6 +2097,7 @@ local function render(message, failed, draft, page, logs, logs_meta, advanced_se
         resource_url = wired_account.resource_url ~= nil and wired_account.resource_url or resource_url,
         ipv6_settings = ipv6_settings,
         dns_settings = dns_settings,
+        openclash_diag = openclash_diag,
         time_sources = time_sources,
         time_bootstrap_protocol = time_bootstrap_protocol,
         wired_autostart = wired_autostart,
@@ -2369,6 +2437,9 @@ function save()
             settings.dns_servers = http.formvalue("dns_servers") or ""
             settings.dns_campus_server = http.formvalue("dns_campus_server") or ""
             settings.dns_campus_domains = http.formvalue("dns_campus_domains") or ""
+            settings.dns_openclash_sync = http.formvalue("dns_openclash_sync") == "1"
+            settings.dns_openclash_direct_rules = http.formvalue("dns_openclash_direct_rules") == "1"
+            settings.dns_openclash_edu_fallback = http.formvalue("dns_openclash_edu_fallback") == "1"
         end
         draft = {preferences = settings}
         ok, message = run_settings("preferences-save", settings)

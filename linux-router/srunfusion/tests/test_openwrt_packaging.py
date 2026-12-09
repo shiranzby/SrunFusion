@@ -332,12 +332,18 @@ class OpenWrtPackagingTests(unittest.TestCase):
                 "dns_servers": "",
                 "dns_campus_server": "10.1.1.1",
                 "dns_campus_domains": "nchu.edu.cn, campus.local",
+                "dns_openclash_sync": True,
+                "dns_openclash_direct_rules": False,
+                "dns_openclash_edu_fallback": True,
             })
             self.assertEqual(result.returncode, 0, result.stderr)
             saved = json.loads(path.read_text(encoding="utf-8"))
             self.assertTrue(saved["dns"]["enabled"])
             self.assertTrue(saved["dns"]["campus_only"])
             self.assertTrue(saved["dns"]["campus_enabled"])
+            self.assertTrue(saved["dns"]["openclash_sync"])
+            self.assertFalse(saved["dns"]["openclash_direct_rules"])
+            self.assertTrue(saved["dns"]["openclash_edu_fallback"])
             self.assertEqual(saved["dns"]["servers"], [])
             self.assertEqual(saved["dns"]["campus_domains"], ["nchu.edu.cn", "campus.local"])
             bad = self.invoke("preferences-save", path, {

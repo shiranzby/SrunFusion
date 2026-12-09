@@ -84,6 +84,16 @@ def show_current(config, title):
         protection = '随本服务DNS配置关闭'
     print('  校园DNS保护: %s / %s → %s' % (protection,
           ', '.join(dns.get('campus_domains', ['nchu.edu.cn'])), dns.get('campus_server', '10.1.1.1')))
+    if dns.get('openclash_sync', False):
+        oc_tags = ['policy+fake-ip']
+        if dns.get('openclash_direct_rules', True):
+            oc_tags.append('校内直连')
+        if dns.get('openclash_edu_fallback', False):
+            oc_tags.append('+.edu.cn')
+        oc_summary = '开启（' + ' / '.join(oc_tags) + '）'
+    else:
+        oc_summary = '关闭'
+    print('  OpenClash共存: ' + oc_summary)
     sources = time_sources(config)
     print('  取时方式: ' + ('自动校园取时' if sources == DEFAULT_SOURCES else '自定义取时'))
     print('  时间源: ' + ', '.join(sources))
@@ -270,6 +280,7 @@ def _dns(config, ask):
     print('5) 校园域名与DNS服务器')
     print('6) 恢复默认DNS')
     print('7) 仅校内域名分流开关（兼容 OpenClash/MosDNS）')
+    print('8) OpenClash 共存同步开关（nameserver-policy / fake-ip-filter / 校内直连）')
     print('0) 返回')
     value = ask('请选择: ')
     dns = config.setdefault('dns', {})
@@ -310,6 +321,12 @@ def _dns(config, ask):
             dns['campus_enabled'] = True
         elif not dns.get('servers'):
             dns['servers'] = list(DEFAULT_DNS)
+    elif value == '8':
+        enabled = ask('启用 OpenClash 校园共存同步（受管区块，停用自动回滚）？[y/N]: ').lower() == 'y'
+        dns['openclash_sync'] = enabled
+        if enabled:
+            dns['openclash_direct_rules'] = ask('同时同步校内直连规则（openclash_custom_rules.list）？[Y/n]: ').lower() != 'n'
+            dns['openclash_edu_fallback'] = ask('附带 +.edu.cn 教育网兜底分流？[y/N]: ').lower() == 'y'
 
 
 def _restore(config, ask):

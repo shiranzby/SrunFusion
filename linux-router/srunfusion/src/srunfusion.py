@@ -925,7 +925,8 @@ def main(argv=None):
         time_settings['bootstrap_protocol'] = protocol
         time_settings.setdefault('refresh_seconds', 1800)
         dns_keys = ('dns_enabled', 'dns_campus_only', 'dns_servers',
-                    'dns_campus_enabled', 'dns_campus_server', 'dns_campus_domains')
+                    'dns_campus_enabled', 'dns_campus_server', 'dns_campus_domains',
+                    'dns_openclash_sync', 'dns_openclash_direct_rules', 'dns_openclash_edu_fallback')
         if any(key in settings for key in dns_keys):
             dns_cfg = dict(config.get('dns') or {})
             if 'dns_enabled' in settings:
@@ -983,12 +984,23 @@ def main(argv=None):
                 if any(not re.fullmatch(domain_pattern, domain) for domain in domain_list):
                     raise ValueError('校内域名格式无效')
                 dns_cfg['campus_domains'] = domain_list
+            for setting_key, dns_key in (
+                    ('dns_openclash_sync', 'openclash_sync'),
+                    ('dns_openclash_direct_rules', 'openclash_direct_rules'),
+                    ('dns_openclash_edu_fallback', 'openclash_edu_fallback')):
+                if setting_key in settings:
+                    dns_cfg[dns_key] = bool(settings.get(setting_key))
             if dns_cfg.get('enabled', False):
                 try:
                     resolve_dns_upstreams(dns_cfg)
                     campus_rules(dns_cfg)
                 except ValueError as error:
                     raise ValueError('DNS 配置无效：' + str(error)) from None
+            elif dns_cfg.get('openclash_sync', False):
+                try:
+                    campus_rules(dict(dns_cfg, campus_enabled=True))
+                except ValueError as error:
+                    raise ValueError('OpenClash 校园配置无效：' + str(error)) from None
             config['dns'] = dns_cfg
         config['time'] = time_settings
         config['ipv6'] = current

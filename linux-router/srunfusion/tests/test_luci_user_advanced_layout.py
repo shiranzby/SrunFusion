@@ -184,6 +184,10 @@ class LuCIUserAdvancedLayoutTests(unittest.TestCase):
             'name="dns_servers"',
             'name="dns_campus_domains"',
             'name="dns_campus_server"',
+            'name="dns_openclash_sync"',
+            'name="dns_openclash_direct_rules"',
+            'name="dns_openclash_edu_fallback"',
+            'id="srunfusion-openclash-diag"',
             '198.18.0.0/15',
             '/0xffff',
             'form="srunfusion-both-action-form"',
@@ -191,6 +195,10 @@ class LuCIUserAdvancedLayoutTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, shared)
         self.assertIn('preferences-save', self.controller)
+        self.assertIn('probe_openclash_coexistence', self.controller)
+        for private_domain in ('shyvps', 'tianrunyi'):
+            self.assertNotIn(private_domain, self.controller.lower())
+            self.assertNotIn(private_domain, self.template.lower())
 
     def test_all_forms_reset_theme_column_dimensions_locally(self):
         form_css = section(self.template, ".srunfusion-root .cbi-value,", ".srunfusion-root .cbi-value-title {")

@@ -190,10 +190,18 @@ func dnsBody(options M) ([]byte, []string, error) {
 }
 func ApplyDNS(c *Config, runtime string) (M, error) {
 	if !boolean(c.DNS, "enabled", false) {
-		if e := CleanupDNS(c, runtime); e != nil {
+		if e := cleanupDNSSnippet(c, runtime); e != nil {
 			return nil, e
 		}
-		return M{"state": "preserved"}, nil
+		oc, e := ApplyOpenClash(c, runtime)
+		if e != nil {
+			return nil, e
+		}
+		res := M{"state": "preserved"}
+		if text(oc, "state", "") != "disabled" {
+			res["openclash"] = oc
+		}
+		return res, nil
 	}
 	data, servers, e := dnsBody(c.DNS)
 	if e != nil {
@@ -215,7 +223,7 @@ func ApplyDNS(c *Config, runtime string) (M, error) {
 	var previous dnsOwnership
 	_ = ReadJSON(journal, &previous)
 	if previous.Path != "" && previous.Path != path {
-		if e = CleanupDNS(c, runtime); e != nil {
+		if e = cleanupDNSSnippet(c, runtime); e != nil {
 			return nil, e
 		}
 		previous = dnsOwnership{}
@@ -225,7 +233,15 @@ func ApplyDNS(c *Config, runtime string) (M, error) {
 			return nil, errors.New("DNS snippet exists without matching native ownership")
 		}
 		if string(existing) == string(data) && previous.Loaded {
-			return M{"state": "applied", "servers": servers, "campus_enabled": boolean(c.DNS, "campus_enabled", true), "campus_only": len(servers) == 0}, nil
+			oc, e := ApplyOpenClash(c, runtime)
+			if e != nil {
+				return nil, e
+			}
+			res := M{"state": "applied", "servers": servers, "campus_enabled": boolean(c.DNS, "campus_enabled", true), "campus_only": len(servers) == 0}
+			if text(oc, "state", "") != "disabled" {
+				res["openclash"] = oc
+			}
+			return res, nil
 		}
 	}
 	owner := dnsOwnership{Path: path, SHA: hashBytes(data)}
@@ -242,9 +258,17 @@ func ApplyDNS(c *Config, runtime string) (M, error) {
 	if e = WriteJSON(journal, owner); e != nil {
 		return nil, e
 	}
-	return M{"state": "applied", "servers": servers, "campus_enabled": boolean(c.DNS, "campus_enabled", true), "campus_only": len(servers) == 0}, nil
+	oc, e := ApplyOpenClash(c, runtime)
+	if e != nil {
+		return nil, e
+	}
+	res := M{"state": "applied", "servers": servers, "campus_enabled": boolean(c.DNS, "campus_enabled", true), "campus_only": len(servers) == 0}
+	if text(oc, "state", "") != "disabled" {
+		res["openclash"] = oc
+	}
+	return res, nil
 }
-func CleanupDNS(c *Config, runtime string) error {
+func cleanupDNSSnippet(c *Config, runtime string) error {
 	journal := filepath.Join(runtime, "dns.json")
 	var owner dnsOwnership
 	if e := ReadJSON(journal, &owner); e != nil {
@@ -267,4 +291,14 @@ func CleanupDNS(c *Config, runtime string) error {
 		return e
 	}
 	return removeOwnedFile(journal)
+}
+func CleanupDNS(c *Config, runtime string) error {
+	var firstErr error
+	if e := cleanupDNSSnippet(c, runtime); e != nil {
+		firstErr = e
+	}
+	if e := CleanupOpenClash(c, runtime); e != nil && firstErr == nil {
+		firstErr = e
+	}
+	return firstErr
 }

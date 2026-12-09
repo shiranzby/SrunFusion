@@ -67,7 +67,7 @@ OpenWrt LuCI 控制面板
 - **有线 PPPoE 多拨与校时**：支持校园 HTTP Date / NTP 校时与 SRUN3 临时拨号取时回退；支持 `auto` 网口感应、单口多拨及双物理网口聚合。
 - **无线 Portal 与全射频扫描**：支持 OpenWrt netifd 协同及独立 `wpa_supplicant` + DHCP 托管；支持全频段扫描、信道锁定、BSSID 粘性与连续失败冷却。
 - **多链路聚合与 IPv6**：支持双有线及「无线 + 有线」按连接负载均衡（`balanced` / `equal` / `round_robin` / `primary`）、校园 IPv6 PD 下发（无 PD 回退 ULA + NAT66）与 MAC 白名单。
-- **透明代理与 DNS 共存**：多线分类链自动跳过 Fake-IP 网段（`198.18.0.0/15`）并仅占用 `0x00ff0000` 标记位段（与外部代理 `/0xffff` 掩码按位共存，`fwmark` 冲突预检直接定位规则行）；支持「仅校内域名分流（`campus_only`）」模式，与 OpenClash / MosDNS 共存时不覆盖全局 DNS 上游；`SF_MARK` 仅作用于局域网 `PREROUTING`，避免干扰路由器本机 `OUTPUT` 代理防环。
+- **透明代理与 DNS 共存**：多线分类链自动跳过 Fake-IP 网段（`198.18.0.0/15`）并仅占用 `0x00ff0000` 标记位段（与外部代理 `/0xffff` 掩码按位共存，`fwmark` 冲突预检直接定位规则行）；支持「仅校内域名分流（`campus_only`）」与可选的 **OpenClash / Mihomo 受管钩子同步**（`nameserver-policy` / `fake-ip-filter` / 校内 `DIRECT` 规则，独立于订阅 YAML、停用自动回滚且不改动 `/etc/init.d/openclash`）；LuCI 内置只读共存诊断。若终端自身运行本地 Mihomo/Clash 客户端或离开路由器直连校园网，客户端自身仍需配置校内 `nameserver-policy` / `fake-ip-filter`。
 - **OpenWrt LuCI（`luci-app-srunfusion`）**：桌面端无线/有线双栏并排 + 全局高级折叠抽屉，移动端自动切换双按钮视图；实时监测会话速率与脱敏诊断日志。
 
 ---

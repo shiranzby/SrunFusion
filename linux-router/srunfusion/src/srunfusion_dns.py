@@ -6,6 +6,11 @@ import os
 import re
 import subprocess
 
+try:
+    from srunfusion_openclash import OpenClashManager
+except ImportError:
+    from .srunfusion_openclash import OpenClashManager
+
 
 def resolve_dns_upstreams(options):
     """Return (global_servers, campus_only) while validating DNS mode."""
@@ -138,10 +143,33 @@ class DNSManager:
         if result.returncode:
             raise OSError('dnsmasq could not load the Srun DNS upstreams')
 
+    def _apply_openclash(self):
+        return OpenClashManager({'dns': self.config}, self.runtime, self.runner).apply()
+
+    def _cleanup_openclash(self):
+        OpenClashManager({'dns': self.config}, self.runtime, self.runner).cleanup()
+
+    def _cleanup_snippet(self):
+        if not os.path.exists(self.journal):
+            return
+        with open(self.journal, encoding='utf-8') as stream:
+            owner = json.load(stream)
+        if owner.get('path') == self.path and os.path.exists(self.path):
+            with open(self.path, 'rb') as stream:
+                current = hashlib.sha256(stream.read()).hexdigest()
+            if current == owner.get('sha256'):
+                os.unlink(self.path)
+                self._restart()
+        os.unlink(self.journal)
+
     def apply(self):
         if not self.config.get('enabled', False):
-            self.cleanup()
-            return {'state': 'preserved'}
+            self._cleanup_snippet()
+            oc = self._apply_openclash()
+            res = {'state': 'preserved'}
+            if oc.get('state') != 'disabled':
+                res['openclash'] = oc
+            return res
         servers, campus_only = resolve_dns_upstreams(self.config)
         campus_enabled = bool(self.config.get('campus_enabled', True))
         body = ('# srunfusion owned upstreams\n' + ''.join('server=' + value + '\n' for value in servers)
@@ -164,8 +192,12 @@ class DNSManager:
                     self._restart()
                     previous['loaded'] = True
                     self._write_journal(previous)
-                return {'state': 'applied', 'servers': servers,
-                        'campus_enabled': campus_enabled, 'campus_only': campus_only}
+                oc = self._apply_openclash()
+                res = {'state': 'applied', 'servers': servers,
+                       'campus_enabled': campus_enabled, 'campus_only': campus_only}
+                if oc.get('state') != 'disabled':
+                    res['openclash'] = oc
+                return res
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         os.makedirs(self.runtime, mode=0o700, exist_ok=True)
         tmp_conf = os.path.join(os.path.dirname(self.path), '.srunfusion-dns-' + os.urandom(8).hex() + '.tmp')
@@ -182,18 +214,23 @@ class DNSManager:
         self._write_journal({'path': self.path, 'sha256': digest, 'loaded': False})
         self._restart()
         self._write_journal({'path': self.path, 'sha256': digest, 'loaded': True})
-        return {'state': 'applied', 'servers': servers,
-                'campus_enabled': campus_enabled, 'campus_only': campus_only}
+        oc = self._apply_openclash()
+        res = {'state': 'applied', 'servers': servers,
+               'campus_enabled': campus_enabled, 'campus_only': campus_only}
+        if oc.get('state') != 'disabled':
+            res['openclash'] = oc
+        return res
 
     def cleanup(self):
-        if not os.path.exists(self.journal):
-            return
-        with open(self.journal, encoding='utf-8') as stream:
-            owner = json.load(stream)
-        if owner.get('path') == self.path and os.path.exists(self.path):
-            with open(self.path, 'rb') as stream:
-                current = hashlib.sha256(stream.read()).hexdigest()
-            if current == owner.get('sha256'):
-                os.unlink(self.path)
-                self._restart()
-        os.unlink(self.journal)
+        first_error = None
+        try:
+            self._cleanup_snippet()
+        except Exception as error:
+            first_error = error
+        try:
+            self._cleanup_openclash()
+        except Exception as error:
+            if first_error is None:
+                first_error = error
+        if first_error is not None:
+            raise first_error
