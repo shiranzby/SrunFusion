@@ -19,7 +19,7 @@ class StandaloneTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.script = self.root / 'renamed launcher.py'
-        shutil.copyfile(ROOT / 'dist/SrunFusion_1.0.2_linux_python.py', self.script)
+        shutil.copyfile(ROOT / 'dist/SrunFusion_1.0.3_linux_python.py', self.script)
         self.environment = dict(os.environ, PYTHONIOENCODING='utf8', PYTHONDONTWRITEBYTECODE='1')
 
     def run_file(self, *args, input=None, environment=None):
@@ -28,9 +28,9 @@ class StandaloneTests(unittest.TestCase):
             env=environment or self.environment)
 
     def test_release_contains_exactly_one_python_file(self):
-        with zipfile.ZipFile(ROOT / 'dist/SrunFusion-1.0.2.zip') as archive:
+        with zipfile.ZipFile(ROOT / 'dist/SrunFusion-1.0.3.zip') as archive:
             self.assertEqual([name for name in archive.namelist() if name.endswith('.py')],
-                             ['SrunFusion-1.0.2/SrunFusion_1.0.2_linux_python.py'])
+                             ['SrunFusion-1.0.3/SrunFusion_1.0.3_linux_python.py'])
 
     def test_renamed_file_help_and_default_d_style_menu_need_no_modules(self):
         help_result = self.run_file('--help')
