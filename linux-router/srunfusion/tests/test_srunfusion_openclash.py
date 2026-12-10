@@ -230,7 +230,7 @@ class OpenClashCoexistenceTests(unittest.TestCase):
         self.assertLess(body.index(BEGIN_MARKER), body.index(END_MARKER))
         self.assertLess(body.index(END_MARKER), body.rindex("\nexit 0\n"))
         self.assertIn(
-            'write_ruby_part "threads.each(&:join); threads.clear; if Value.is_a?(Hash); sf_val = Value; $_sf_rb; end"',
+            'write_ruby_part "threads.each(&:join); threads.clear; yaml_file_path=\'$_sf_cfg\'; if Value.is_a?(Hash); sf_val = Value; $_sf_rb; end; nil"',
             body,
         )
         self.assertIn("sf_val['dns'] = {} unless sf_val['dns'].is_a?(Hash);", body)
@@ -238,11 +238,26 @@ class OpenClashCoexistenceTests(unittest.TestCase):
         self.assertIn("sf_val['dns']['proxy-server-nameserver'] = ['10.1.1.1'];", body)
         self.assertIn("_f.delete('geosite:cn') if _f.is_a?(Array)", body)
         self.assertIn("ruby -ryaml", body)
-        # Regression guard: write_ruby_part must mutate Value in place, never YAML.load_file / File.open.
+        # Regression guard simulating /etc/init.d/openclash:3616-3618 grep + sed pipeline.
+        sf_rb_expr = ""
+        write_ruby_payload = ""
         for line in body.splitlines():
-            if 'write_ruby_part "' in line:
-                self.assertNotIn("YAML.load_file", line)
-                self.assertNotIn("File.open", line)
+            trimmed = line.strip()
+            if trimmed.startswith('_sf_rb="') and trimmed.endswith('"'):
+                sf_rb_expr = trimmed[len('_sf_rb="'):-1]
+            if trimmed.startswith('write_ruby_part "') and trimmed.endswith('"'):
+                write_ruby_payload = trimmed[len('write_ruby_part "'):-1]
+        self.assertTrue(sf_rb_expr and write_ruby_payload)
+        expanded = write_ruby_payload.replace("$_sf_cfg", "/tmp/config.yaml").replace("$_sf_rb", sf_rb_expr)
+        self.assertIn("yaml_file_path='/tmp/config.yaml'", expanded)
+        self.assertNotIn("YAML.load_file", expanded)
+        self.assertNotIn("File.open", expanded)
+        sed_out = expanded
+        if sed_out.startswith("threads << Thread.new do "):
+            sed_out = sed_out[len("threads << Thread.new do "):]
+        if sed_out.endswith(" end"):
+            sed_out = sed_out[:-len(" end")]
+        self.assertTrue(sed_out.endswith("; end; nil"), sed_out)
 
         second = mgr.apply()
         self.assertFalse(second["changed"])

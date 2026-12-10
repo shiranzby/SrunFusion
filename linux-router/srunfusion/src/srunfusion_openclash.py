@@ -297,7 +297,7 @@ def render_overwrite_script(existing, campus_server, enforce_bootstrap=True, str
         '\t_sf_cfg="${CONFIG_FILE:-$1}"',
         '\t_sf_rb="%s"' % ruby_expr,
         '\tif command -v write_ruby_part >/dev/null 2>&1; then',
-        '\t\twrite_ruby_part "threads.each(&:join); threads.clear; if Value.is_a?(Hash); sf_val = Value; $_sf_rb; end"',
+        '\t\twrite_ruby_part "threads.each(&:join); threads.clear; yaml_file_path=\'$_sf_cfg\'; if Value.is_a?(Hash); sf_val = Value; $_sf_rb; end; nil"',
         '\telif command -v ruby >/dev/null 2>&1; then',
         '\t\truby -ryaml -e "p = ARGV[0]; sf_val = YAML.load_file(p); sf_val = {} unless sf_val.is_a?(Hash); $_sf_rb; File.open(p, \'w\') { |f| YAML.dump(sf_val, f) }" "$_sf_cfg"',
         '\tfi',
