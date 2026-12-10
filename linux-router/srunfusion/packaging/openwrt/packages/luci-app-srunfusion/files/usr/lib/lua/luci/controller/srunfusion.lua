@@ -1677,16 +1677,45 @@ local function trim_text(value)
     return tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", "")
 end
 
+local function is_local_or_private_ip(raw)
+    local ip = trim_text(raw):gsub("^%[", ""):gsub("%]$", "")
+    local a, b, c, d = ip:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+    if a then
+        a, b, c, d = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
+        if not (a and b and c and d and a <= 255 and b <= 255 and c <= 255 and d <= 255) then
+            return false
+        end
+        if a == 127 or a == 10 or a == 0 then return true end
+        if a == 192 and b == 168 then return true end
+        if a == 172 and b >= 16 and b <= 31 then return true end
+        if a == 100 and b >= 64 and b <= 127 then return true end
+        if a == 169 and b == 254 then return true end
+        return false
+    end
+    local lower = ip:lower()
+    return lower == "::1" or lower:match("^f[cd]") ~= nil or lower:match("^fe[89ab]") ~= nil
+end
+
 local function probe_openclash_coexistence(pppoe_config, dns_settings)
+    local campus_server = trim_text(dns_settings and dns_settings.campus_server or "10.1.1.1")
+    if campus_server == "" then campus_server = "10.1.1.1" end
+    local overwrite_path = "/etc/openclash/custom/openclash_custom_overwrite.sh"
+    local overwrite_body = fs.readfile(overwrite_path) or ""
     local diag = {
         installed = false,
         synced = fs.access("/var/run/srunfusion/openclash.json") == true,
+        overwrite_exists = fs.access(overwrite_path) == true,
+        overwrite_synced = overwrite_body:find("# BEGIN SRUNFUSION MANAGED", 1, true) ~= nil,
         campus_only = dns_settings and dns_settings.campus_only == true or false,
         custom_name_policy = "",
         custom_fakeip_filter = "",
         enable_custom_clash_rules = "",
         enable_meta_sniffer = "",
         fwmark_conflicts = {},
+        openclash_public_dns = {},
+        dnsmasq_conflicts = {},
+        turboacc_dns_caching = false,
+        other_dns_plugins = {},
         warnings = {}
     }
     if fs.access("/etc/config/openclash") or fs.access("/etc/openclash/custom") then
@@ -1701,9 +1730,107 @@ local function probe_openclash_coexistence(pppoe_config, dns_settings)
         if dns_settings and dns_settings.enabled and not diag.campus_only then
             diag.warnings[#diag.warnings + 1] = "检测到 OpenClash：建议勾选“仅校内域名分流”，避免 dnsmasq 与代理 DNS 抢答。"
         end
-        if diag.enable_meta_sniffer ~= "1" then
+        if dns_settings and dns_settings.openclash_overwrite_sync and not diag.overwrite_exists then
+            diag.warnings[#diag.warnings + 1] = "已开启终态覆写但未找到 /etc/openclash/custom/openclash_custom_overwrite.sh（已安全跳过）。"
+        end
+        if dns_settings and dns_settings.openclash_overwrite_sync
+            and dns_settings.openclash_strip_geosite_cn and diag.enable_meta_sniffer ~= "1" then
+            diag.warnings[#diag.warnings + 1] = "已勾选移除 geosite:cn，但 OpenClash 未开启 enable_meta_sniffer=1；强烈建议开启域名嗅探防止直连判定退化。"
+        elseif diag.enable_meta_sniffer ~= "1" then
             diag.warnings[#diag.warnings + 1] = "建议在 OpenClash 中开启域名嗅探（enable_meta_sniffer=1）提升校内分流准确度。"
         end
+        local oc_export = sys.exec("uci -q export openclash 2>/dev/null") or ""
+        local in_dns_srv, srv_enabled, srv_ip = false, true, ""
+        local seen_pub = {}
+        local function flush_dns_srv()
+            if in_dns_srv and srv_enabled and srv_ip ~= "" and srv_ip ~= campus_server
+                and not is_local_or_private_ip(srv_ip) and not seen_pub[srv_ip] then
+                seen_pub[srv_ip] = true
+                diag.openclash_public_dns[#diag.openclash_public_dns + 1] = srv_ip
+            end
+            in_dns_srv, srv_enabled, srv_ip = false, true, ""
+        end
+        for line in oc_export:gmatch("[^\r\n]+") do
+            local t = trim_text(line)
+            if t:match("^config%s+") then
+                flush_dns_srv()
+                if t:match("^config%s+dns_servers") then
+                    in_dns_srv, srv_enabled, srv_ip = true, true, ""
+                end
+            elseif in_dns_srv then
+                local k, v = t:match("^option%s+(%S+)%s+(.+)$")
+                if k and v then
+                    v = trim_text(v):gsub("^['\"]", ""):gsub("['\"]$", "")
+                    if k == "enabled" then
+                        srv_enabled = (v ~= "0" and v:lower() ~= "false")
+                    elseif k == "ip" then
+                        srv_ip = v
+                    end
+                end
+            end
+        end
+        flush_dns_srv()
+    end
+    local dnsmasq_dir = fs.dir("/tmp/dnsmasq.d")
+    if dnsmasq_dir then
+        local seen_conf = {}
+        local files = {}
+        for name in dnsmasq_dir do
+            if type(name) == "string" and name ~= "srunfusion-dns.conf" and name:match("%.conf$") then
+                files[#files + 1] = name
+            end
+        end
+        table.sort(files)
+        for _, name in ipairs(files) do
+            local body = fs.readfile("/tmp/dnsmasq.d/" .. name) or ""
+            for line in body:gmatch("[^\r\n]+") do
+                local t = trim_text(line)
+                if t:match("^server=") and not t:match("^server=/") then
+                    local raw_val = trim_text(t:sub(8))
+                    local host = raw_val:match("^([^#@%s]+)") or ""
+                    if host ~= "" and host ~= campus_server and host ~= "127.0.0.1" and host ~= "::1" then
+                        local entry = name .. ": " .. raw_val
+                        if not seen_conf[entry] then
+                            seen_conf[entry] = true
+                            diag.dnsmasq_conflicts[#diag.dnsmasq_conflicts + 1] = entry
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if trim_text(sys.exec("uci -q get turboacc.config.dns_caching 2>/dev/null")) == "1" then
+        diag.turboacc_dns_caching = true
+    end
+    local plugin_checks = {
+        {name = "mosdns", key = "mosdns.config.enabled", kind = "bool"},
+        {name = "shadowsocksr", key = "shadowsocksr.@global[0].global_server", kind = "nonempty"},
+        {name = "passwall", key = "passwall.@global[0].enabled", kind = "bool"},
+        {name = "passwall2", key = "passwall2.@global[0].enabled", kind = "bool"}
+    }
+    for _, check in ipairs(plugin_checks) do
+        local val = trim_text(sys.exec("uci -q get " .. check.key .. " 2>/dev/null"))
+        if check.kind == "bool" and (val == "1" or val:lower() == "true") then
+            diag.other_dns_plugins[#diag.other_dns_plugins + 1] = check.name
+        elseif check.kind == "nonempty" and val ~= "" and val ~= "nil" and val ~= "0" then
+            diag.other_dns_plugins[#diag.other_dns_plugins + 1] = check.name
+        end
+    end
+    if #diag.openclash_public_dns > 0 then
+        diag.warnings[#diag.warnings + 1] = "检测到 openclash.@dns_servers 仍启用公网 DNS（"
+            .. table.concat(diag.openclash_public_dns, ", ")
+            .. "）；校园网直连易丢包，建议关闭或改用终态覆写锁定校内 DNS。"
+    end
+    if #diag.dnsmasq_conflicts > 0 then
+        diag.warnings[#diag.warnings + 1] = "检测到其他插件在 /tmp/dnsmasq.d 写入了非校内全局上游（"
+            .. table.concat(diag.dnsmasq_conflicts, "；") .. "）。"
+    end
+    if diag.turboacc_dns_caching then
+        diag.warnings[#diag.warnings + 1] = "检测到 TurboACC DNS 缓存（pdnsd）已开启；可能写入外部公共 DNS 并与校园 DNS / OpenClash 冲突。"
+    end
+    if #diag.other_dns_plugins > 0 then
+        diag.warnings[#diag.warnings + 1] = "检测到其他已启用的代理/DNS 插件（"
+            .. table.concat(diag.other_dns_plugins, ", ") .. "）；请确认未与 OpenClash 抢占 :53 端口。"
     end
     local rules_out = sys.exec("ip -4 rule show 2>/dev/null") or ""
     for line in rules_out:gmatch("[^\r\n]+") do
@@ -1919,7 +2046,10 @@ local function render(message, failed, draft, page, logs, logs_meta, advanced_se
         hijack_lan_dns = raw_dns.hijack_lan_dns == true,
         openclash_sync = raw_dns.openclash_sync == true,
         openclash_direct_rules = raw_dns.openclash_direct_rules ~= false,
-        openclash_edu_fallback = raw_dns.openclash_edu_fallback == true
+        openclash_edu_fallback = raw_dns.openclash_edu_fallback == true,
+        openclash_overwrite_sync = raw_dns.openclash_overwrite_sync == true,
+        openclash_enforce_bootstrap_dns = raw_dns.openclash_enforce_bootstrap_dns ~= false,
+        openclash_strip_geosite_cn = raw_dns.openclash_strip_geosite_cn == true
     }
     if type(preference_draft) == "table" and preference_draft.dns_enabled ~= nil then
         dns_settings = {
@@ -1931,7 +2061,10 @@ local function render(message, failed, draft, page, logs, logs_meta, advanced_se
             hijack_lan_dns = preference_draft.dns_hijack_lan_dns == true,
             openclash_sync = preference_draft.dns_openclash_sync == true,
             openclash_direct_rules = preference_draft.dns_openclash_direct_rules == true,
-            openclash_edu_fallback = preference_draft.dns_openclash_edu_fallback == true
+            openclash_edu_fallback = preference_draft.dns_openclash_edu_fallback == true,
+            openclash_overwrite_sync = preference_draft.dns_openclash_overwrite_sync == true,
+            openclash_enforce_bootstrap_dns = preference_draft.dns_openclash_enforce_bootstrap_dns == true,
+            openclash_strip_geosite_cn = preference_draft.dns_openclash_strip_geosite_cn == true
         }
     end
     local openclash_diag = (page or "network") == "network"
@@ -2463,6 +2596,9 @@ function save()
             settings.dns_openclash_sync = http.formvalue("dns_openclash_sync") == "1"
             settings.dns_openclash_direct_rules = http.formvalue("dns_openclash_direct_rules") == "1"
             settings.dns_openclash_edu_fallback = http.formvalue("dns_openclash_edu_fallback") == "1"
+            settings.dns_openclash_overwrite_sync = http.formvalue("dns_openclash_overwrite_sync") == "1"
+            settings.dns_openclash_enforce_bootstrap_dns = http.formvalue("dns_openclash_enforce_bootstrap_dns") == "1"
+            settings.dns_openclash_strip_geosite_cn = http.formvalue("dns_openclash_strip_geosite_cn") == "1"
         end
         draft = {preferences = settings}
         ok, message = run_settings("preferences-save", settings)

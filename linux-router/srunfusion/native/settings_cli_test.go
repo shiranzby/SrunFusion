@@ -152,10 +152,13 @@ func TestSettingsCLIWorkflowsMatchPython(t *testing.T) {
 		"dns_servers":                  "",
 		"dns_campus_server":            "10.1.1.1",
 		"dns_campus_domains":           "nchu.edu.cn, campus.local",
-		"dns_hijack_lan_dns":           true,
-		"dns_openclash_sync":           true,
-		"dns_openclash_direct_rules":   false,
-		"dns_openclash_edu_fallback":   true,
+		"dns_hijack_lan_dns":                  true,
+		"dns_openclash_sync":                  true,
+		"dns_openclash_direct_rules":          false,
+		"dns_openclash_edu_fallback":          true,
+		"dns_openclash_overwrite_sync":        true,
+		"dns_openclash_enforce_bootstrap_dns": true,
+		"dns_openclash_strip_geosite_cn":      true,
 	})
 	if err := runPreferencesSave(pppoePath, bytes.NewReader(dnsPref)); err != nil {
 		t.Fatal(err)
@@ -164,7 +167,7 @@ func TestSettingsCLIWorkflowsMatchPython(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !boolean(cfg3.DNS, "campus_only", false) || !boolean(cfg3.DNS, "campus_enabled", false) || !boolean(cfg3.DNS, "hijack_lan_dns", false) || !boolean(cfg3.DNS, "openclash_sync", false) || boolean(cfg3.DNS, "openclash_direct_rules", true) || !boolean(cfg3.DNS, "openclash_edu_fallback", false) {
+	if !boolean(cfg3.DNS, "campus_only", false) || !boolean(cfg3.DNS, "campus_enabled", false) || !boolean(cfg3.DNS, "hijack_lan_dns", false) || !boolean(cfg3.DNS, "openclash_sync", false) || boolean(cfg3.DNS, "openclash_direct_rules", true) || !boolean(cfg3.DNS, "openclash_edu_fallback", false) || !boolean(cfg3.DNS, "openclash_overwrite_sync", false) || !boolean(cfg3.DNS, "openclash_enforce_bootstrap_dns", false) || !boolean(cfg3.DNS, "openclash_strip_geosite_cn", false) {
 		t.Fatalf("dns coexistence flags not persisted: %+v", cfg3.DNS)
 	}
 	if got := stringList(cfg3.Routing["extra_excluded_cidrs"]); len(got) != 2 || got[0] != "100.35.0.0/16" {

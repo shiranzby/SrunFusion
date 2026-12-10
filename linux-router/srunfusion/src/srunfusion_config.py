@@ -84,15 +84,20 @@ def show_current(config, title):
         protection = '随本服务DNS配置关闭'
     print('  校园DNS保护: %s / %s → %s' % (protection,
           ', '.join(dns.get('campus_domains', ['nchu.edu.cn'])), dns.get('campus_server', '10.1.1.1')))
+    oc_tags = []
     if dns.get('openclash_sync', False):
-        oc_tags = ['policy+fake-ip']
+        oc_tags.append('policy+fake-ip')
         if dns.get('openclash_direct_rules', True):
             oc_tags.append('校内直连')
         if dns.get('openclash_edu_fallback', False):
             oc_tags.append('+.edu.cn')
-        oc_summary = '开启（' + ' / '.join(oc_tags) + '）'
-    else:
-        oc_summary = '关闭'
+    if dns.get('openclash_overwrite_sync', False):
+        oc_tags.append('终态覆写')
+        if dns.get('openclash_enforce_bootstrap_dns', True):
+            oc_tags.append('锁引导DNS')
+        if dns.get('openclash_strip_geosite_cn', False):
+            oc_tags.append('去geosite:cn')
+    oc_summary = ('开启（' + ' / '.join(oc_tags) + '）') if oc_tags else '关闭'
     print('  OpenClash共存: ' + oc_summary)
     sources = time_sources(config)
     print('  取时方式: ' + ('自动校园取时' if sources == DEFAULT_SOURCES else '自定义取时'))
@@ -281,6 +286,7 @@ def _dns(config, ask):
     print('6) 恢复默认DNS')
     print('7) 仅校内域名分流开关（兼容 OpenClash/MosDNS）')
     print('8) OpenClash 共存同步开关（nameserver-policy / fake-ip-filter / 校内直连）')
+    print('9) OpenClash 终态覆写开关（openclash_custom_overwrite.sh：锁引导DNS / 去 geosite:cn）')
     print('0) 返回')
     value = ask('请选择: ')
     dns = config.setdefault('dns', {})
@@ -327,6 +333,12 @@ def _dns(config, ask):
         if enabled:
             dns['openclash_direct_rules'] = ask('同时同步校内直连规则（openclash_custom_rules.list）？[Y/n]: ').lower() != 'n'
             dns['openclash_edu_fallback'] = ask('附带 +.edu.cn 教育网兜底分流？[y/N]: ').lower() == 'y'
+    elif value == '9':
+        enabled = ask('启用 OpenClash 终态覆写同步（openclash_custom_overwrite.sh，sh -n 校验，停用自动回滚）？[y/N]: ').lower() == 'y'
+        dns['openclash_overwrite_sync'] = enabled
+        if enabled:
+            dns['openclash_enforce_bootstrap_dns'] = ask('锁定 default-nameserver 与 proxy-server-nameserver 为校内 DNS？[Y/n]: ').lower() != 'n'
+            dns['openclash_strip_geosite_cn'] = ask('从 fake-ip-filter 移除 geosite:cn（建议配合 Meta Sniffer）？[y/N]: ').lower() == 'y'
 
 
 def _restore(config, ask):

@@ -723,6 +723,7 @@ func runPreferencesSave(path string, r io.Reader) error {
 		"dns_campus_enabled", "dns_campus_server", "dns_campus_domains",
 		"dns_hijack_lan_dns",
 		"dns_openclash_sync", "dns_openclash_direct_rules", "dns_openclash_edu_fallback",
+		"dns_openclash_overwrite_sync", "dns_openclash_enforce_bootstrap_dns", "dns_openclash_strip_geosite_cn",
 	} {
 		if _, exists := settings[k]; exists {
 			hasDNSUpdate = true
@@ -844,6 +845,9 @@ func runPreferencesSave(path string, r io.Reader) error {
 			{"dns_openclash_sync", "openclash_sync"},
 			{"dns_openclash_direct_rules", "openclash_direct_rules"},
 			{"dns_openclash_edu_fallback", "openclash_edu_fallback"},
+			{"dns_openclash_overwrite_sync", "openclash_overwrite_sync"},
+			{"dns_openclash_enforce_bootstrap_dns", "openclash_enforce_bootstrap_dns"},
+			{"dns_openclash_strip_geosite_cn", "openclash_strip_geosite_cn"},
 		} {
 			if raw, exists := settings[pair[0]]; exists {
 				if b, ok := raw.(bool); ok {
@@ -857,7 +861,7 @@ func runPreferencesSave(path string, r io.Reader) error {
 			if _, _, err := dnsBody(dnsCfg); err != nil {
 				return errors.New("DNS 配置无效：" + err.Error())
 			}
-		} else if boolean(dnsCfg, "openclash_sync", false) {
+		} else if boolean(dnsCfg, "openclash_sync", false) || boolean(dnsCfg, "openclash_overwrite_sync", false) {
 			if _, _, err := openclashValidatedCampus(dnsCfg); err != nil {
 				return errors.New("OpenClash 校园配置无效：" + err.Error())
 			}

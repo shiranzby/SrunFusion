@@ -181,6 +181,12 @@ class ConfigurationTests(unittest.TestCase):
         self.assertFalse(config3['dns']['openclash_direct_rules'])
         self.assertTrue(config3['dns']['openclash_edu_fallback'])
         self.assertIn('OpenClash共存: 开启', text3)
+        config4, text4, prompts4 = self.run_menu(['8', '9', 'y', 'y', 'y', '0'])
+        self.assertTrue(config4['dns']['openclash_overwrite_sync'])
+        self.assertTrue(config4['dns']['openclash_enforce_bootstrap_dns'])
+        self.assertTrue(config4['dns']['openclash_strip_geosite_cn'])
+        self.assertIn('终态覆写', text4)
+        self.assertIn('去geosite:cn', text4)
 
     def test_invalid_device_number_discards_partial_changes(self):
         config, text, prompts = self.run_menu(['6', '3', '2', '99', '0'])

@@ -98,13 +98,17 @@ local dns_settings = dns_settings or {
     enabled = true, campus_only = false, servers = "10.1.1.1",
     campus_server = "10.1.1.1", campus_domains = "nchu.edu.cn",
     hijack_lan_dns = false,
-    openclash_sync = false, openclash_direct_rules = true, openclash_edu_fallback = false
+    openclash_sync = false, openclash_direct_rules = true, openclash_edu_fallback = false,
+    openclash_overwrite_sync = false, openclash_enforce_bootstrap_dns = true,
+    openclash_strip_geosite_cn = false
 }
 local openclash_diag = type(openclash_diag) == "table" and openclash_diag or {
-    installed = false, synced = false, campus_only = false,
+    installed = false, synced = false, overwrite_exists = false, overwrite_synced = false,
+    campus_only = false,
     custom_name_policy = "", custom_fakeip_filter = "",
     enable_custom_clash_rules = "", enable_meta_sniffer = "",
-    fwmark_conflicts = {}, warnings = {}
+    fwmark_conflicts = {}, openclash_public_dns = {}, dnsmasq_conflicts = {},
+    turboacc_dns_caching = false, other_dns_plugins = {}, warnings = {}
 }
 local current_page = page or "network"
 if current_page ~= "network" and current_page ~= "monitor" and current_page ~= "logs" then
@@ -1900,11 +1904,30 @@ local summary_ipv6 = type(monitor_pppoe_summary.ipv6) == "table" and #monitor_pp
                 value="1" <%=dns_settings.openclash_edu_fallback and "checked" or ""%>> <%:附带 +.edu.cn 教育网兜底分流%></label>
             </div>
           </div>
+          <div class="cbi-value">
+            <div class="cbi-value-field">
+              <label><input type="checkbox" id="srunfusion-dns-openclash-overwrite" name="dns_openclash_overwrite_sync"
+                value="1" <%=dns_settings.openclash_overwrite_sync and "checked" or ""%>> <%:启用 OpenClash 终态覆写同步（openclash_custom_overwrite.sh，sh -n 校验，停用自动回滚）%></label>
+            </div>
+          </div>
+          <div class="cbi-value">
+            <div class="cbi-value-field">
+              <label><input type="checkbox" id="srunfusion-dns-openclash-bootstrap" name="dns_openclash_enforce_bootstrap_dns"
+                value="1" <%=dns_settings.openclash_enforce_bootstrap_dns and "checked" or ""%>> <%:终态覆写锁定 default-nameserver 与 proxy-server-nameserver 为校内 DNS%></label>
+            </div>
+          </div>
+          <div class="cbi-value">
+            <div class="cbi-value-field">
+              <label><input type="checkbox" id="srunfusion-dns-openclash-strip-cn" name="dns_openclash_strip_geosite_cn"
+                value="1" <%=dns_settings.openclash_strip_geosite_cn and "checked" or ""%>> <%:终态覆写从 fake-ip-filter 移除 geosite:cn（修复 gstatic 误走国内 CDN，建议开启 Meta Sniffer）%></label>
+            </div>
+          </div>
           <div class="srunfusion-subpanel-box" id="srunfusion-openclash-diag">
             <div class="srunfusion-subpanel-head"><strong><%:OpenClash 共存诊断（只读）%></strong></div>
             <div class="cbi-value-description">
               OpenClash：<%=openclash_diag.installed and "已安装" or "未检测到"%> ·
               受管同步：<%=openclash_diag.synced and "已写入" or "未同步"%> ·
+              终态覆写：<%=openclash_diag.overwrite_synced and "已写入" or (openclash_diag.overwrite_exists and "未同步" or "脚本不存在")%> ·
               campus_only：<%=openclash_diag.campus_only and "开启" or "关闭"%>
               <% if openclash_diag.installed then %>
               <br>UCI：custom_name_policy=<%=escape(openclash_diag.custom_name_policy ~= "" and openclash_diag.custom_name_policy or "-")%> ·
@@ -1913,6 +1936,11 @@ local summary_ipv6 = type(monitor_pppoe_summary.ipv6) == "table" and #monitor_pp
               meta_sniffer=<%=escape(openclash_diag.enable_meta_sniffer ~= "" and openclash_diag.enable_meta_sniffer or "-")%>
               <% end %>
               <br>fwmark 冲突：<%=(#(openclash_diag.fwmark_conflicts or {}) > 0) and escape(table.concat(openclash_diag.fwmark_conflicts, "；")) or "无"%>
+              <br>公网 DNS / 外部插件污染：
+              openclash.@dns_servers=<%=(#(openclash_diag.openclash_public_dns or {}) > 0) and escape(table.concat(openclash_diag.openclash_public_dns, ", ")) or "无"%> ·
+              dnsmasq外部上游=<%=(#(openclash_diag.dnsmasq_conflicts or {}) > 0) and escape(table.concat(openclash_diag.dnsmasq_conflicts, "；")) or "无"%> ·
+              TurboACC DNS缓存=<%=openclash_diag.turboacc_dns_caching and "开启" or "关闭"%> ·
+              其他插件=<%=(#(openclash_diag.other_dns_plugins or {}) > 0) and escape(table.concat(openclash_diag.other_dns_plugins, ", ")) or "无"%>
               <% for _, warn in ipairs(openclash_diag.warnings or {}) do %>
               <br>提示：<%=escape(warn)%>
               <% end %>

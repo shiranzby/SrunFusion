@@ -48,7 +48,10 @@
     "hijack_lan_dns": false,
     "openclash_sync": false,
     "openclash_direct_rules": true,
-    "openclash_edu_fallback": false
+    "openclash_edu_fallback": false,
+    "openclash_overwrite_sync": false,
+    "openclash_enforce_bootstrap_dns": true,
+    "openclash_strip_geosite_cn": false
   },
   "ipv6": {
     "mode": "auto",

@@ -226,4 +226,11 @@ func TestConfigureDNSCampusOnlyMenuToggle(t *testing.T) {
 	if !strings.Contains(out3, "OpenClash共存: 开启") {
 		t.Fatalf("missing OpenClash summary in menu output: %s", out3)
 	}
+	c4, out4 := runConfigTest(t, path, []string{"8", "9", "y", "y", "y", "0"}, nil)
+	if !boolean(c4.DNS, "openclash_overwrite_sync", false) || !boolean(c4.DNS, "openclash_enforce_bootstrap_dns", false) || !boolean(c4.DNS, "openclash_strip_geosite_cn", false) {
+		t.Fatalf("openclash overwrite menu options mismatch: %+v", c4.DNS)
+	}
+	if !strings.Contains(out4, "终态覆写") || !strings.Contains(out4, "去geosite:cn") {
+		t.Fatalf("missing overwrite summary tags in menu output: %s", out4)
+	}
 }

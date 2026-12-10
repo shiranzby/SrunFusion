@@ -345,6 +345,9 @@ class OpenWrtPackagingTests(unittest.TestCase):
                 "dns_openclash_sync": True,
                 "dns_openclash_direct_rules": False,
                 "dns_openclash_edu_fallback": True,
+                "dns_openclash_overwrite_sync": True,
+                "dns_openclash_enforce_bootstrap_dns": True,
+                "dns_openclash_strip_geosite_cn": True,
             })
             self.assertEqual(result.returncode, 0, result.stderr)
             saved = json.loads(path.read_text(encoding="utf-8"))
@@ -357,6 +360,9 @@ class OpenWrtPackagingTests(unittest.TestCase):
             self.assertTrue(saved["dns"]["openclash_sync"])
             self.assertFalse(saved["dns"]["openclash_direct_rules"])
             self.assertTrue(saved["dns"]["openclash_edu_fallback"])
+            self.assertTrue(saved["dns"]["openclash_overwrite_sync"])
+            self.assertTrue(saved["dns"]["openclash_enforce_bootstrap_dns"])
+            self.assertTrue(saved["dns"]["openclash_strip_geosite_cn"])
             bad_mark = self.invoke("preferences-save", path, {
                 "routing_passthrough_marks": "0x10000/0xff0000",
             })
@@ -369,6 +375,15 @@ class OpenWrtPackagingTests(unittest.TestCase):
                 "dns_servers": "not-an-ip",
             })
             self.assertNotEqual(bad.returncode, 0)
+            doctor = subprocess.run(
+                [sys.executable, str(CLI), "doctor", "--config", str(path)],
+                capture_output=True, text=True, timeout=15, check=False,
+            )
+            self.assertEqual(doctor.returncode, 0, doctor.stderr)
+            report = json.loads(doctor.stdout)
+            self.assertIn("openclash", report)
+            self.assertTrue(report["openclash"]["overwrite_sync_enabled"])
+            self.assertTrue(report["openclash"]["strip_geosite_cn"])
 
     def test_first_pppoe_save_without_credentials_does_not_create_config(self):
         with tempfile.TemporaryDirectory() as local:

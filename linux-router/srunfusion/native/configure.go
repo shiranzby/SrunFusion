@@ -120,15 +120,27 @@ func configHeader(c *Config, title string, out io.Writer) {
 	}
 	fmt.Fprintf(out, "  校园DNS保护: %s / %s → %s\n", protection, strings.Join(domains, ", "), text(c.DNS, "campus_server", "10.1.1.1"))
 	ocSummary := "关闭"
+	ocTags := []string{}
 	if boolean(c.DNS, "openclash_sync", false) {
-		tags := []string{"policy+fake-ip"}
+		ocTags = append(ocTags, "policy+fake-ip")
 		if boolean(c.DNS, "openclash_direct_rules", true) {
-			tags = append(tags, "校内直连")
+			ocTags = append(ocTags, "校内直连")
 		}
 		if boolean(c.DNS, "openclash_edu_fallback", false) {
-			tags = append(tags, "+.edu.cn")
+			ocTags = append(ocTags, "+.edu.cn")
 		}
-		ocSummary = "开启（" + strings.Join(tags, " / ") + "）"
+	}
+	if boolean(c.DNS, "openclash_overwrite_sync", false) {
+		ocTags = append(ocTags, "终态覆写")
+		if boolean(c.DNS, "openclash_enforce_bootstrap_dns", true) {
+			ocTags = append(ocTags, "锁引导DNS")
+		}
+		if boolean(c.DNS, "openclash_strip_geosite_cn", false) {
+			ocTags = append(ocTags, "去geosite:cn")
+		}
+	}
+	if len(ocTags) > 0 {
+		ocSummary = "开启（" + strings.Join(ocTags, " / ") + "）"
 	}
 	fmt.Fprintln(out, "  OpenClash共存: "+ocSummary)
 	sources := configuredTimeSources(c)
@@ -482,7 +494,7 @@ var campusDomainPattern = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z
 
 func dnsSettings(c *Config, ui configUI) error {
 	configHeader(c, "DNS配置", ui.Out)
-	fmt.Fprintln(ui.Out, "普通DNS不要求10.1.1.1排在第一；校园域名由校园DNS定向解析。\n校园网外网53端口常被阻断，默认仅保留10.1.1.1；如使用 OpenClash/MosDNS 建议开启“仅校内域名分流”。\n1) 启用本服务的DNS配置\n2) 由原系统管理DNS\n3) 自定义普通上游DNS服务器\n4) 校园内网保护开关\n5) 校园域名与DNS服务器\n6) 恢复默认DNS\n7) 仅校内域名分流开关（兼容 OpenClash/MosDNS）\n8) OpenClash 共存同步开关（nameserver-policy / fake-ip-filter / 校内直连）\n0) 返回")
+	fmt.Fprintln(ui.Out, "普通DNS不要求10.1.1.1排在第一；校园域名由校园DNS定向解析。\n校园网外网53端口常被阻断，默认仅保留10.1.1.1；如使用 OpenClash/MosDNS 建议开启“仅校内域名分流”。\n1) 启用本服务的DNS配置\n2) 由原系统管理DNS\n3) 自定义普通上游DNS服务器\n4) 校园内网保护开关\n5) 校园域名与DNS服务器\n6) 恢复默认DNS\n7) 仅校内域名分流开关（兼容 OpenClash/MosDNS）\n8) OpenClash 共存同步开关（nameserver-policy / fake-ip-filter / 校内直连）\n9) OpenClash 终态覆写开关（openclash_custom_overwrite.sh：锁引导DNS / 去 geosite:cn）\n0) 返回")
 	choice, err := ui.Ask("请选择: ")
 	if err != nil {
 		return err
@@ -574,6 +586,25 @@ func dnsSettings(c *Config, ui configUI) error {
 				return e
 			}
 			c.DNS["openclash_edu_fallback"] = strings.ToLower(eduAns) == "y"
+		}
+	case "9":
+		answer, e := ui.Ask("启用 OpenClash 终态覆写同步（openclash_custom_overwrite.sh，sh -n 校验，停用自动回滚）？[y/N]: ")
+		if e != nil {
+			return e
+		}
+		enabled := strings.ToLower(answer) == "y"
+		c.DNS["openclash_overwrite_sync"] = enabled
+		if enabled {
+			bootAns, e := ui.Ask("锁定 default-nameserver 与 proxy-server-nameserver 为校内 DNS？[Y/n]: ")
+			if e != nil {
+				return e
+			}
+			c.DNS["openclash_enforce_bootstrap_dns"] = strings.ToLower(bootAns) != "n"
+			stripAns, e := ui.Ask("从 fake-ip-filter 移除 geosite:cn（建议配合 Meta Sniffer）？[y/N]: ")
+			if e != nil {
+				return e
+			}
+			c.DNS["openclash_strip_geosite_cn"] = strings.ToLower(stripAns) == "y"
 		}
 	}
 	return nil

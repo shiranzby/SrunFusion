@@ -21,6 +21,7 @@ from srunfusion_time import TimeManager, DEFAULT_SOURCES
 from srunfusion_routing import RoutingManager, RoutingError
 from srunfusion_ipv6 import IPv6Manager, record_pd_event
 from srunfusion_dns import DNSManager, resolve_dns_upstreams, campus_rules
+from srunfusion_openclash import inspect_openclash
 from srunfusion_service import ServiceManager, recover_install
 from srunfusion_terminal import main_menu, monitor, read_input, live_time_menu
 from srunfusion_config import configure
@@ -991,7 +992,9 @@ def main(argv=None):
         dns_keys = ('dns_enabled', 'dns_campus_only', 'dns_servers',
                     'dns_campus_enabled', 'dns_campus_server', 'dns_campus_domains',
                     'dns_hijack_lan_dns',
-                    'dns_openclash_sync', 'dns_openclash_direct_rules', 'dns_openclash_edu_fallback')
+                    'dns_openclash_sync', 'dns_openclash_direct_rules', 'dns_openclash_edu_fallback',
+                    'dns_openclash_overwrite_sync', 'dns_openclash_enforce_bootstrap_dns',
+                    'dns_openclash_strip_geosite_cn')
         if any(key in settings for key in dns_keys):
             dns_cfg = dict(config.get('dns') or {})
             if 'dns_enabled' in settings:
@@ -1053,7 +1056,10 @@ def main(argv=None):
                     ('dns_hijack_lan_dns', 'hijack_lan_dns'),
                     ('dns_openclash_sync', 'openclash_sync'),
                     ('dns_openclash_direct_rules', 'openclash_direct_rules'),
-                    ('dns_openclash_edu_fallback', 'openclash_edu_fallback')):
+                    ('dns_openclash_edu_fallback', 'openclash_edu_fallback'),
+                    ('dns_openclash_overwrite_sync', 'openclash_overwrite_sync'),
+                    ('dns_openclash_enforce_bootstrap_dns', 'openclash_enforce_bootstrap_dns'),
+                    ('dns_openclash_strip_geosite_cn', 'openclash_strip_geosite_cn')):
                 if setting_key in settings:
                     dns_cfg[dns_key] = bool(settings.get(setting_key))
             if dns_cfg.get('enabled', False):
@@ -1062,7 +1068,7 @@ def main(argv=None):
                     campus_rules(dns_cfg)
                 except ValueError as error:
                     raise ValueError('DNS 配置无效：' + str(error)) from None
-            elif dns_cfg.get('openclash_sync', False):
+            elif dns_cfg.get('openclash_sync', False) or dns_cfg.get('openclash_overwrite_sync', False):
                 try:
                     campus_rules(dict(dns_cfg, campus_enabled=True))
                 except ValueError as error:
@@ -1078,6 +1084,10 @@ def main(argv=None):
     if action == 'reconcile-firewall':
         output(reconcile_firewall_signal(RUNTIME))
         return 0
+    if action == 'doctor':
+        cfg = load_config(path, missing_ok=True)
+        output({'version': VERSION, 'python_required': True, 'openclash': inspect_openclash(cfg)})
+        return 0
     if action == 'service-recover':
         if len(args) != 3:
             raise ValueError('恢复参数无效')
@@ -1085,7 +1095,7 @@ def main(argv=None):
         return 0
     if action in ('help', '-h', '--help'):
         print('SrunFusion v1.0.3 单文件版\n无参数进入交互菜单。\n'
-              'menu | config | monitor | logs | install | uninstall | connect | stop | restart | '
+              'menu | config | monitor | logs | doctor | install | uninstall | connect | stop | restart | '
               'daemon | reconcile-firewall | status | time | rollback | devices | ipv6-plan [--config 路径]\n'
               'wifi-config | wifi-daemon [--config 无线配置路径] | wifi-status | wifi-channels\n'
               'wifi-credential-save | pppoe-account-save | preferences-save')

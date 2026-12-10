@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -21,6 +22,7 @@ const (
 type openclashFileOwner struct {
 	Existed bool   `json:"existed"`
 	LastSHA string `json:"last_sha256"`
+	Mode    uint32 `json:"mode,omitempty"`
 }
 
 type openclashJournal struct {
@@ -38,9 +40,117 @@ var (
 	openclashRulesHdrRe   = regexp.MustCompile(`^rules:\s*(?:#.*)?$`)
 	openclashTopKeyRe     = regexp.MustCompile(`^[A-Za-z0-9_-]+\s*:`)
 	openclashRuleItemRe   = regexp.MustCompile(`^(\s*)-\s*(.+?)\s*$`)
-	openclashDomainValRe  = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
-	openclashFwmarkLineRe = regexp.MustCompile(`fwmark\s+(0x[0-9a-f]+|[0-9]+)(?:/(0x[0-9a-f]+|[0-9]+))?`)
+	openclashDomainValRe    = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
+	openclashFwmarkLineRe   = regexp.MustCompile(`fwmark\s+(0x[0-9a-f]+|[0-9]+)(?:/(0x[0-9a-f]+|[0-9]+))?`)
+	openclashOverwriteRubyRe = regexp.MustCompile(`(?:ruby\.sh|ruby_edit|ruby_delete|write_ruby_part)`)
+	openclashTopExitRe      = regexp.MustCompile(`^exit(?:\s+([0-9]+))?(?:\s*#.*)?$`)
+	openclashTopExit0Re     = regexp.MustCompile(`^exit\s+0(?:\s*#.*)?$`)
+	shellSyntaxCheck        = defaultShellSyntaxCheck
 )
+
+func defaultShellSyntaxCheck(path string) error {
+	shPath, err := exec.LookPath("sh")
+	if err != nil {
+		return nil
+	}
+	out, err := exec.Command(shPath, "-n", path).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("shell syntax validation failed: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func atomicCheckedFile(path string, data []byte, mode os.FileMode, validate func(string) error) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
+	temp := path + ".native-new"
+	if err := os.WriteFile(temp, data, mode); err != nil {
+		return err
+	}
+	if err := os.Chmod(temp, mode); err != nil {
+		_ = os.Remove(temp)
+		return err
+	}
+	if validate != nil {
+		if err := validate(temp); err != nil {
+			_ = os.Remove(temp)
+			return err
+		}
+	}
+	if err := os.Rename(temp, path); err != nil {
+		_ = os.Remove(temp)
+		return err
+	}
+	return nil
+}
+
+func renderOpenClashOverwriteScript(existing, campusServer string, enforceBootstrap, stripGeositeCN bool) (string, error) {
+	cleaned, _, err := stripManagedBlock(existing)
+	if err != nil {
+		return "", err
+	}
+	if !openclashOverwriteRubyRe.MatchString(cleaned) {
+		return "", errors.New("openclash_custom_overwrite.sh does not appear to be an OpenClash ruby overwrite script")
+	}
+	if !enforceBootstrap && !stripGeositeCN {
+		return cleaned, nil
+	}
+	if enforceBootstrap && net.ParseIP(strings.TrimSpace(campusServer)) == nil {
+		return "", errors.New("invalid campus DNS server")
+	}
+	campusServer = strings.TrimSpace(campusServer)
+
+	rubyParts := []string{"sf_val['dns'] = {} unless sf_val['dns'].is_a?(Hash)"}
+	if enforceBootstrap {
+		rubyParts = append(rubyParts,
+			fmt.Sprintf("sf_val['dns']['default-nameserver'] = ['%s']", campusServer),
+			fmt.Sprintf("sf_val['dns']['proxy-server-nameserver'] = ['%s']", campusServer),
+		)
+	}
+	if stripGeositeCN {
+		rubyParts = append(rubyParts, "_f = sf_val['dns']['fake-ip-filter']; _f.delete('geosite:cn') if _f.is_a?(Array)")
+	}
+	rubyExpr := strings.Join(rubyParts, "; ")
+
+	blockLines := []string{
+		openclashBeginMarker,
+		`if [ -n "${CONFIG_FILE:-$1}" ]; then`,
+		`	_sf_cfg="${CONFIG_FILE:-$1}"`,
+		fmt.Sprintf(`	_sf_rb="%s"`, rubyExpr),
+		`	if command -v write_ruby_part >/dev/null 2>&1; then`,
+		`		write_ruby_part "threads.each(&:join); threads.clear; yaml_file_path='$_sf_cfg'; sf_val = YAML.load_file(yaml_file_path); sf_val = {} unless sf_val.is_a?(Hash); $_sf_rb; File.open(yaml_file_path, 'w') { |f| YAML.dump(sf_val, f) }"`,
+		`	elif command -v ruby >/dev/null 2>&1; then`,
+		`		ruby -ryaml -e "p = ARGV[0]; sf_val = YAML.load_file(p); sf_val = {} unless sf_val.is_a?(Hash); $_sf_rb; File.open(p, 'w') { |f| YAML.dump(sf_val, f) }" "$_sf_cfg"`,
+		`	fi`,
+		`fi`,
+		openclashEndMarker,
+	}
+
+	rawLines := strings.Split(strings.TrimSuffix(cleaned, "\n"), "\n")
+	exitIdxs := []int{}
+	for i, line := range rawLines {
+		if line != strings.TrimLeft(line, " \t") {
+			continue
+		}
+		if openclashTopExitRe.MatchString(line) {
+			exitIdxs = append(exitIdxs, i)
+		}
+	}
+	if len(exitIdxs) > 0 {
+		lastIdx := exitIdxs[len(exitIdxs)-1]
+		if len(exitIdxs) > 1 || !openclashTopExit0Re.MatchString(rawLines[lastIdx]) {
+			return "", errors.New("openclash_custom_overwrite.sh contains an earlier or non-zero top-level exit; refusing to insert managed block")
+		}
+		result := make([]string, 0, len(rawLines)+len(blockLines))
+		result = append(result, rawLines[:lastIdx]...)
+		result = append(result, blockLines...)
+		result = append(result, rawLines[lastIdx:]...)
+		return strings.Join(result, "\n") + "\n", nil
+	}
+	result := append(rawLines, blockLines...)
+	return strings.Join(result, "\n") + "\n", nil
+}
 
 func openclashValidatedCampus(options M) (string, []string, error) {
 	server := strings.TrimSpace(text(options, "campus_server", "10.1.1.1"))
@@ -388,14 +498,24 @@ func cleanupOpenClashFile(path string, owner openclashFileOwner) (bool, error) {
 		}
 		return true, nil
 	}
-	if err := atomicNetworkFile(path, []byte(cleaned), 0644); err != nil {
+	mode := os.FileMode(0644)
+	if owner.Mode != 0 {
+		mode = os.FileMode(owner.Mode)
+	}
+	var validator func(string) error
+	if strings.HasSuffix(path, ".sh") {
+		validator = shellSyntaxCheck
+	}
+	if err := atomicCheckedFile(path, []byte(cleaned), mode, validator); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
 func ApplyOpenClash(c *Config, runtime string) (M, error) {
-	if !boolean(c.DNS, "openclash_sync", false) {
+	syncLists := boolean(c.DNS, "openclash_sync", false)
+	syncOverwrite := boolean(c.DNS, "openclash_overwrite_sync", false)
+	if !syncLists && !syncOverwrite {
 		if err := CleanupOpenClash(c, runtime); err != nil {
 			return nil, err
 		}
@@ -421,6 +541,8 @@ func ApplyOpenClash(c *Config, runtime string) (M, error) {
 	}
 	eduFallback := boolean(c.DNS, "openclash_edu_fallback", false)
 	directRules := boolean(c.DNS, "openclash_direct_rules", true)
+	enforceBootstrap := boolean(c.DNS, "openclash_enforce_bootstrap_dns", true)
+	stripGeositeCN := boolean(c.DNS, "openclash_strip_geosite_cn", false)
 
 	journalPath := filepath.Join(runtime, "openclash.json")
 	journal := openclashJournal{
@@ -451,17 +573,23 @@ func ApplyOpenClash(c *Config, runtime string) (M, error) {
 	policyPath := filepath.Join(customDir, "openclash_custom_domain_dns_policy.list")
 	fakePath := filepath.Join(customDir, "openclash_custom_fake_filter.list")
 	rulesPath := filepath.Join(customDir, "openclash_custom_rules.list")
+	overwritePath := filepath.Join(customDir, "openclash_custom_overwrite.sh")
 
 	type filePlan struct {
-		path    string
-		content string
-		existed bool
-		changed bool
+		path     string
+		content  string
+		existed  bool
+		changed  bool
+		mode     os.FileMode
+		validate func(string) error
 	}
 	plans := []filePlan{}
 
-	prepareFile := func(path string, render func(string) (string, error)) error {
+	prepareFile := func(path string, mode os.FileMode, mustExist bool, validate func(string) error, render func(string) (string, error)) error {
 		existed := Exists(path)
+		if mustExist && !existed {
+			return fmt.Errorf("%s not found; refusing to create overwrite script from scratch", filepath.Base(path))
+		}
 		existing := ""
 		if existed {
 			b, rerr := os.ReadFile(path)
@@ -475,28 +603,39 @@ func ApplyOpenClash(c *Config, runtime string) (M, error) {
 			return rerr
 		}
 		plans = append(plans, filePlan{
-			path:    path,
-			content: rendered,
-			existed: existed,
-			changed: !existed || rendered != existing,
+			path:     path,
+			content:  rendered,
+			existed:  existed,
+			changed:  !existed || rendered != existing,
+			mode:     mode,
+			validate: validate,
 		})
 		return nil
 	}
 
-	if err := prepareFile(policyPath, func(existing string) (string, error) {
-		return renderOpenClashNamePolicy(existing, domains, campusServer, eduFallback)
-	}); err != nil {
-		return nil, err
+	if syncLists {
+		if err := prepareFile(policyPath, 0644, false, nil, func(existing string) (string, error) {
+			return renderOpenClashNamePolicy(existing, domains, campusServer, eduFallback)
+		}); err != nil {
+			return nil, err
+		}
+		if err := prepareFile(fakePath, 0644, false, nil, func(existing string) (string, error) {
+			return renderOpenClashFakeFilter(existing, domains, eduFallback)
+		}); err != nil {
+			return nil, err
+		}
+		if directRules {
+			extraCIDRs, _ := parseExtraExcludedCIDRs(c.Routing)
+			if err := prepareFile(rulesPath, 0644, false, nil, func(existing string) (string, error) {
+				return renderOpenClashDirectRules(existing, domains, campusServer, eduFallback, extraCIDRs...)
+			}); err != nil {
+				return nil, err
+			}
+		}
 	}
-	if err := prepareFile(fakePath, func(existing string) (string, error) {
-		return renderOpenClashFakeFilter(existing, domains, eduFallback)
-	}); err != nil {
-		return nil, err
-	}
-	if directRules {
-		extraCIDRs, _ := parseExtraExcludedCIDRs(c.Routing)
-		if err := prepareFile(rulesPath, func(existing string) (string, error) {
-			return renderOpenClashDirectRules(existing, domains, campusServer, eduFallback, extraCIDRs...)
+	if syncOverwrite {
+		if err := prepareFile(overwritePath, 0755, true, shellSyntaxCheck, func(existing string) (string, error) {
+			return renderOpenClashOverwriteScript(existing, campusServer, enforceBootstrap, stripGeositeCN)
 		}); err != nil {
 			return nil, err
 		}
@@ -507,7 +646,11 @@ func ApplyOpenClash(c *Config, runtime string) (M, error) {
 	for _, p := range plans {
 		wantedFiles[p.path] = true
 		if _, tracked := journal.Files[p.path]; !tracked {
-			journal.Files[p.path] = openclashFileOwner{Existed: p.existed}
+			journal.Files[p.path] = openclashFileOwner{Existed: p.existed, Mode: uint32(p.mode)}
+		} else {
+			owner := journal.Files[p.path]
+			owner.Mode = uint32(p.mode)
+			journal.Files[p.path] = owner
 		}
 	}
 	for path, owner := range journal.Files {
@@ -524,12 +667,15 @@ func ApplyOpenClash(c *Config, runtime string) (M, error) {
 		delete(journal.Files, path)
 	}
 
-	wantUCI := [][2]string{
-		{"custom_name_policy", "1"},
-		{"custom_fakeip_filter", "1"},
-	}
-	if directRules {
-		wantUCI = append(wantUCI, [2]string{"enable_custom_clash_rules", "1"})
+	wantUCI := [][2]string{}
+	if syncLists {
+		wantUCI = append(wantUCI,
+			[2]string{"custom_name_policy", "1"},
+			[2]string{"custom_fakeip_filter", "1"},
+		)
+		if directRules {
+			wantUCI = append(wantUCI, [2]string{"enable_custom_clash_rules", "1"})
+		}
 	}
 	wantMap := map[string]string{}
 	for _, pair := range wantUCI {
@@ -580,7 +726,7 @@ func ApplyOpenClash(c *Config, runtime string) (M, error) {
 
 	for _, p := range plans {
 		if p.changed {
-			if err := atomicNetworkFile(p.path, []byte(p.content), 0644); err != nil {
+			if err := atomicCheckedFile(p.path, []byte(p.content), p.mode, p.validate); err != nil {
 				return nil, err
 			}
 			changed = true
@@ -610,12 +756,15 @@ func ApplyOpenClash(c *Config, runtime string) (M, error) {
 		managedFiles = append(managedFiles, p.path)
 	}
 	return M{
-		"state":           "applied",
-		"changed":         changed,
-		"reload_required": changed,
-		"direct_rules":    directRules,
-		"edu_fallback":    eduFallback,
-		"files":           managedFiles,
+		"state":                 "applied",
+		"changed":               changed,
+		"reload_required":       changed,
+		"direct_rules":          syncLists && directRules,
+		"edu_fallback":          syncLists && eduFallback,
+		"overwrite_sync":        syncOverwrite,
+		"enforce_bootstrap_dns": syncOverwrite && enforceBootstrap,
+		"strip_geosite_cn":      syncOverwrite && stripGeositeCN,
+		"files":                 managedFiles,
 	}, nil
 }
 
@@ -704,20 +853,139 @@ func detectFwmarkConflicts(rules string) []string {
 	return conflicts
 }
 
+func detectOpenClashPublicDNSServers(rawUCI, campusServer string) []string {
+	result := []string{}
+	seen := map[string]bool{}
+	inDNS := false
+	enabled := true
+	ip := ""
+	flush := func() {
+		if inDNS && enabled && ip != "" && ip != campusServer && ip != "127.0.0.1" && ip != "::1" && !seen[ip] {
+			seen[ip] = true
+			result = append(result, ip)
+		}
+		inDNS = false
+		enabled = true
+		ip = ""
+	}
+	for _, line := range strings.Split(rawUCI, "\n") {
+		words := uciWords(strings.TrimSpace(line))
+		if len(words) == 0 {
+			continue
+		}
+		if words[0] == "config" {
+			flush()
+			if len(words) >= 2 && words[1] == "dns_servers" {
+				inDNS = true
+			}
+			continue
+		}
+		if inDNS && words[0] == "option" && len(words) >= 3 {
+			switch words[1] {
+			case "enabled":
+				enabled = words[2] != "0"
+			case "ip":
+				ip = strings.TrimSpace(words[2])
+			}
+		}
+	}
+	flush()
+	sort.Strings(result)
+	return result
+}
+
+func detectExternalDnsmasqConflicts(snippetDir, campusServer string) []string {
+	entries, err := os.ReadDir(snippetDir)
+	if err != nil {
+		return []string{}
+	}
+	conflicts := []string{}
+	seen := map[string]bool{}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".conf") || name == "srunfusion-dns.conf" {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(snippetDir, name))
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(raw), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if !strings.HasPrefix(trimmed, "server=") {
+				continue
+			}
+			val := strings.TrimSpace(strings.TrimPrefix(trimmed, "server="))
+			if val == "" || strings.HasPrefix(val, "/") {
+				continue
+			}
+			host := strings.SplitN(val, "#", 2)[0]
+			if host == "127.0.0.1" || host == "::1" || host == campusServer {
+				continue
+			}
+			item := name + ": server=" + val
+			if !seen[item] {
+				seen[item] = true
+				conflicts = append(conflicts, item)
+			}
+		}
+	}
+	sort.Strings(conflicts)
+	return conflicts
+}
+
+func uciPackageEnabled(rawUCI string, optionNames ...string) bool {
+	for _, line := range strings.Split(rawUCI, "\n") {
+		words := uciWords(strings.TrimSpace(line))
+		if len(words) < 3 || words[0] != "option" {
+			continue
+		}
+		for _, opt := range optionNames {
+			if words[1] == opt {
+				v := strings.ToLower(strings.TrimSpace(words[2]))
+				if v != "" && v != "0" && v != "nil" && v != "false" && v != "off" {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // InspectOpenClash performs read-only coexistence diagnostics without modifying
-// any OpenClash configuration or init script.
+// any OpenClash, dnsmasq, TurboACC, or proxy plugin configuration.
 func InspectOpenClash(c *Config) M {
 	_, campusOnly, _ := dnsEffectiveServers(c.DNS)
+	campusServer := strings.TrimSpace(text(c.DNS, "campus_server", "10.1.1.1"))
+	customDir := openclashCustomDir(c.DNS)
+	overwritePath := filepath.Join(customDir, "openclash_custom_overwrite.sh")
+	overwriteExists := Exists(overwritePath)
+	overwriteSynced := false
+	if overwriteExists {
+		if raw, err := os.ReadFile(overwritePath); err == nil {
+			overwriteSynced = strings.Contains(string(raw), openclashBeginMarker)
+		}
+	}
+
 	report := M{
 		"installed":                 false,
 		"sync_enabled":              boolean(c.DNS, "openclash_sync", false),
 		"direct_rules_enabled":      boolean(c.DNS, "openclash_direct_rules", true),
 		"edu_fallback_enabled":      boolean(c.DNS, "openclash_edu_fallback", false),
+		"overwrite_sync_enabled":    boolean(c.DNS, "openclash_overwrite_sync", false),
+		"enforce_bootstrap_dns":     boolean(c.DNS, "openclash_enforce_bootstrap_dns", true),
+		"strip_geosite_cn":          boolean(c.DNS, "openclash_strip_geosite_cn", false),
+		"overwrite_exists":          overwriteExists,
+		"overwrite_synced":          overwriteSynced,
 		"campus_only":               campusOnly,
 		"custom_name_policy":        "",
 		"custom_fakeip_filter":      "",
 		"enable_custom_clash_rules": "",
 		"enable_meta_sniffer":       "",
+		"openclash_public_dns":      []string{},
+		"dnsmasq_conflicts":         []string{},
+		"turboacc_dns_caching":      false,
+		"other_dns_plugins":         []string{},
 		"fwmark_conflicts":          []string{},
 		"warnings":                  []string{},
 	}
@@ -740,14 +1008,62 @@ func InspectOpenClash(c *Config) M {
 			report["custom_fakeip_filter"] = cff
 			report["enable_custom_clash_rules"] = ecr
 			report["enable_meta_sniffer"] = sniffer
+			pubDNS := detectOpenClashPublicDNSServers(rawUCI, campusServer)
+			report["openclash_public_dns"] = pubDNS
+			if len(pubDNS) > 0 {
+				warnings = append(warnings, "OpenClash @dns_servers 存在启用的外部公共 DNS（"+strings.Join(pubDNS, ", ")+"），校园网可能阻断或超时；建议关闭或启用终态覆写锁定 Bootstrap DNS")
+			}
 			if boolean(c.DNS, "enabled", false) && !campusOnly {
 				warnings = append(warnings, "检测到 OpenClash：建议开启“仅校内域名分流（campus_only）”，避免与代理 DNS 抢答")
 			}
 			if sniffer != "1" {
-				warnings = append(warnings, "建议在 OpenClash 中开启域名嗅探（enable_meta_sniffer=1）提升 Fake-IP / 直连分流准确度")
+				if boolean(c.DNS, "openclash_strip_geosite_cn", false) {
+					warnings = append(warnings, "已勾选移除 geosite:cn，但 OpenClash 未开启 enable_meta_sniffer=1，强烈建议开启域名嗅探防止国内流量误走代理")
+				} else {
+					warnings = append(warnings, "建议在 OpenClash 中开启域名嗅探（enable_meta_sniffer=1）提升 Fake-IP / 直连分流准确度")
+				}
 			}
 		}
 	}
+
+	snippetDir := text(c.DNS, "snippet_dir", "")
+	if snippetDir == "" {
+		if discovered := discoverLoadedSnippetDir(); discovered != "" {
+			snippetDir = discovered
+		} else {
+			snippetDir = "/tmp/dnsmasq.d"
+		}
+	}
+	dnsmasqConflicts := detectExternalDnsmasqConflicts(snippetDir, campusServer)
+	report["dnsmasq_conflicts"] = dnsmasqConflicts
+	if len(dnsmasqConflicts) > 0 {
+		warnings = append(warnings, "dnsmasq 片段目录存在其他全局上游（"+strings.Join(dnsmasqConflicts, "；")+"），可能引发校园网超时或 DNS 抢答污染")
+	}
+
+	if rawTurbo, err := Run("uci", "-q", "export", "turboacc"); err == nil && uciPackageEnabled(rawTurbo, "dns_caching") {
+		report["turboacc_dns_caching"] = true
+		warnings = append(warnings, "检测到 TurboACC 已开启 dns_caching（pdnsd/上游缓存），校园网下易写入不可达公网 DNS，建议关闭")
+	}
+
+	otherPlugins := []string{}
+	for _, spec := range []struct {
+		pkg  string
+		opts []string
+	}{
+		{"mosdns", []string{"enabled"}},
+		{"shadowsocksr", []string{"global_server"}},
+		{"passwall", []string{"enabled"}},
+		{"passwall2", []string{"enabled"}},
+	} {
+		if rawPkg, err := Run("uci", "-q", "export", spec.pkg); err == nil && uciPackageEnabled(rawPkg, spec.opts...) {
+			otherPlugins = append(otherPlugins, spec.pkg)
+		}
+	}
+	report["other_dns_plugins"] = otherPlugins
+	if len(otherPlugins) > 0 {
+		warnings = append(warnings, "检测到其他已启用的代理/DNS 插件（"+strings.Join(otherPlugins, ", ")+"），请避免多套插件同时接管 dnsmasq 或 :53 端口")
+	}
+
 	if rules, err := Run("ip", "-4", "rule", "show"); err == nil {
 		conflicts := detectFwmarkConflicts(rules)
 		report["fwmark_conflicts"] = conflicts

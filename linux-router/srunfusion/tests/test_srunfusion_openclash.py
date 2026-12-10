@@ -7,29 +7,43 @@ from types import SimpleNamespace
 from src.srunfusion_dns import DNSManager
 from src.srunfusion_openclash import (
     BEGIN_MARKER,
+    END_MARKER,
     OpenClashManager,
     detect_fwmark_conflicts,
+    inspect_openclash,
 )
 
 
 class FakeOpenClashUCI:
-    def __init__(self, installed=True, section="config", values=None):
+    def __init__(self, installed=True, section="config", values=None, extra_uci="", packages=None, rules_out=""):
         self.installed = installed
         self.section = section
         self.values = dict(values or {})
+        self.extra_uci = extra_uci
+        self.packages = dict(packages or {})
+        self.rules_out = rules_out
         self.commits = 0
 
     def export(self):
         lines = ["package openclash", "", f"config openclash '{self.section}'"]
         for key in sorted(self.values):
             lines.append(f"\toption {key} '{self.values[key]}'")
-        return "\n".join(lines) + "\n"
+        out = "\n".join(lines) + "\n"
+        if self.extra_uci:
+            out += "\n" + self.extra_uci.rstrip("\n") + "\n"
+        return out
 
     def __call__(self, argv, **kwargs):
         if argv == ["uci", "-q", "export", "openclash"]:
             if not self.installed:
                 return SimpleNamespace(returncode=1, stdout="", stderr="Entry not found")
             return SimpleNamespace(returncode=0, stdout=self.export(), stderr="")
+        if len(argv) == 4 and argv[:3] == ["uci", "-q", "export"]:
+            if argv[3] in self.packages:
+                return SimpleNamespace(returncode=0, stdout=self.packages[argv[3]], stderr="")
+            return SimpleNamespace(returncode=1, stdout="", stderr="Entry not found")
+        if argv == ["ip", "-4", "rule", "show"]:
+            return SimpleNamespace(returncode=0, stdout=self.rules_out, stderr="")
         if len(argv) == 3 and argv[:2] == ["uci", "set"]:
             k, v = argv[2].split("=", 1)
             prefix = f"openclash.{self.section}."
@@ -174,6 +188,163 @@ class OpenClashCoexistenceTests(unittest.TestCase):
         )
         conflicts = detect_fwmark_conflicts(rules)
         self.assertEqual(conflicts, ["32765: from all fwmark 0x162 lookup 354"])
+
+    def test_overwrite_sync_idempotent_preserves_user_lines_and_rolls_back(self):
+        uci = FakeOpenClashUCI(installed=True, values={"enable_meta_sniffer": "1"})
+        overwrite = self.custom_dir / "openclash_custom_overwrite.sh"
+        orig = (
+            "#!/bin/sh\n"
+            ". /usr/share/openclash/ruby.sh\n"
+            ". /usr/share/openclash/log.sh\n\n"
+            "CONFIG_FILE=\"$1\"\n"
+            "ruby_edit \"$CONFIG_FILE\" \"['user']\" \"'keep'\"\n"
+            "exit 0\n"
+        )
+        overwrite.write_text(orig, encoding="utf-8")
+        checks = []
+
+        def fake_check(path):
+            checks.append(path)
+
+        cfg = {
+            "dns": {
+                "enabled": False,
+                "campus_server": "10.1.1.1",
+                "campus_domains": ["nchu.edu.cn"],
+                "openclash_sync": False,
+                "openclash_overwrite_sync": True,
+                "openclash_enforce_bootstrap_dns": True,
+                "openclash_strip_geosite_cn": True,
+                "openclash_dir": str(self.custom_dir),
+            }
+        }
+        mgr = OpenClashManager(cfg, str(self.runtime), runner=uci, shell_check=fake_check)
+        first = mgr.apply()
+        self.assertEqual(first["state"], "applied")
+        self.assertTrue(first["changed"])
+        self.assertTrue(first["overwrite_sync"])
+        self.assertEqual(len(checks), 1)
+        self.assertEqual(uci.commits, 0)
+
+        body = overwrite.read_text(encoding="utf-8")
+        self.assertLess(body.index(BEGIN_MARKER), body.index(END_MARKER))
+        self.assertLess(body.index(END_MARKER), body.rindex("\nexit 0\n"))
+        self.assertIn("threads.each(&:join); threads.clear;", body)
+        self.assertIn("sf_val['dns'] = {} unless sf_val['dns'].is_a?(Hash);", body)
+        self.assertIn("sf_val['dns']['default-nameserver'] = ['10.1.1.1'];", body)
+        self.assertIn("sf_val['dns']['proxy-server-nameserver'] = ['10.1.1.1'];", body)
+        self.assertIn("_f.delete('geosite:cn') if _f.is_a?(Array)", body)
+        self.assertIn("ruby -ryaml", body)
+
+        second = mgr.apply()
+        self.assertFalse(second["changed"])
+        self.assertEqual(len(checks), 1)
+
+        overwrite.write_text(body.replace("\nexit 0\n", "\n# user-kept-line\nexit 0\n"), encoding="utf-8")
+        cfg["dns"]["openclash_overwrite_sync"] = False
+        third = mgr.apply()
+        self.assertEqual(third["state"], "disabled")
+        cleaned = overwrite.read_text(encoding="utf-8")
+        self.assertNotIn(BEGIN_MARKER, cleaned)
+        self.assertIn("# user-kept-line", cleaned)
+        self.assertTrue(cleaned.endswith("exit 0\n"))
+        self.assertFalse((self.runtime / "openclash.json").exists())
+
+    def test_overwrite_fail_closed_cases(self):
+        uci = FakeOpenClashUCI(installed=True, values={})
+        overwrite = self.custom_dir / "openclash_custom_overwrite.sh"
+        cfg = {
+            "dns": {
+                "enabled": False,
+                "campus_server": "10.1.1.1",
+                "openclash_overwrite_sync": True,
+                "openclash_enforce_bootstrap_dns": True,
+                "openclash_dir": str(self.custom_dir),
+            }
+        }
+        mgr = OpenClashManager(cfg, str(self.runtime), runner=uci, shell_check=lambda p: None)
+
+        # Missing script -> fail-closed
+        with self.assertRaises(FileNotFoundError):
+            mgr.apply()
+        self.assertFalse(overwrite.exists())
+
+        # Non-ruby script -> fail-closed
+        non_ruby = "#!/bin/sh\necho hi\nexit 0\n"
+        overwrite.write_text(non_ruby, encoding="utf-8")
+        with self.assertRaises(ValueError):
+            mgr.apply()
+        self.assertEqual(overwrite.read_text(encoding="utf-8"), non_ruby)
+
+        # Early top-level exit -> fail-closed
+        early = "#!/bin/sh\n. /usr/share/openclash/ruby.sh\nexit 1\nexit 0\n"
+        overwrite.write_text(early, encoding="utf-8")
+        with self.assertRaises(ValueError):
+            mgr.apply()
+        self.assertEqual(overwrite.read_text(encoding="utf-8"), early)
+
+        # Failing sh -n -> original file untouched
+        valid = "#!/bin/sh\n. /usr/share/openclash/ruby.sh\nexit 0\n"
+        overwrite.write_text(valid, encoding="utf-8")
+
+        def fail_check(path):
+            raise ValueError("syntax error")
+
+        mgr_bad = OpenClashManager(cfg, str(self.runtime), runner=uci, shell_check=fail_check)
+        with self.assertRaises(ValueError):
+            mgr_bad.apply()
+        self.assertEqual(overwrite.read_text(encoding="utf-8"), valid)
+
+    def test_inspect_openclash_multi_plugin_dns_pollution_diagnostics(self):
+        snippet_dir = Path(self.temp.name) / "dnsmasq.d"
+        snippet_dir.mkdir()
+        (self.custom_dir / "openclash_custom_overwrite.sh").write_text(
+            f"#!/bin/sh\n{BEGIN_MARKER}\n{END_MARKER}\nexit 0\n", encoding="utf-8"
+        )
+        (snippet_dir / "srunfusion-dns.conf").write_text("server=8.8.8.8\n", encoding="utf-8")
+        (snippet_dir / "dnsmasq-ssrplus.conf").write_text(
+            "server=/example.com/127.0.0.1#5335\nserver=127.0.0.1#5335\nserver=114.114.114.114\n",
+            encoding="utf-8",
+        )
+        uci = FakeOpenClashUCI(
+            installed=True,
+            values={"custom_name_policy": "1", "enable_meta_sniffer": "0"},
+            extra_uci=(
+                "config dns_servers\n\toption enabled '1'\n\toption ip '114.114.114.114'\n\n"
+                "config dns_servers\n\toption enabled '0'\n\toption ip '8.8.8.8'\n\n"
+                "config dns_servers\n\toption enabled '1'\n\toption ip '10.1.1.1'\n"
+            ),
+            packages={
+                "turboacc": "package turboacc\nconfig turboacc 'config'\n\toption dns_caching '1'\n",
+                "mosdns": "package mosdns\nconfig mosdns 'config'\n\toption enabled '1'\n",
+                "shadowsocksr": "package shadowsocksr\nconfig global\n\toption global_server 'cfg012345'\n",
+                "passwall": "package passwall\nconfig global\n\toption enabled '0'\n",
+            },
+            rules_out="32765: from all fwmark 0x162 lookup 354\n",
+        )
+        cfg = {
+            "dns": {
+                "enabled": True,
+                "campus_only": True,
+                "campus_server": "10.1.1.1",
+                "openclash_overwrite_sync": True,
+                "openclash_strip_geosite_cn": True,
+                "openclash_dir": str(self.custom_dir),
+                "snippet_dir": str(snippet_dir),
+            }
+        }
+        report = inspect_openclash(cfg, runner=uci)
+        self.assertTrue(report["installed"])
+        self.assertTrue(report["overwrite_exists"])
+        self.assertTrue(report["overwrite_synced"])
+        self.assertEqual(report["openclash_public_dns"], ["114.114.114.114"])
+        self.assertEqual(report["dnsmasq_conflicts"], ["dnsmasq-ssrplus.conf: server=114.114.114.114"])
+        self.assertTrue(report["turboacc_dns_caching"])
+        self.assertEqual(report["other_dns_plugins"], ["mosdns", "shadowsocksr"])
+        self.assertEqual(report["fwmark_conflicts"], ["32765: from all fwmark 0x162 lookup 354"])
+        warnings_text = "\n".join(report["warnings"])
+        for want in ("114.114.114.114", "geosite:cn", "TurboACC", "mosdns, shadowsocksr"):
+            self.assertIn(want, warnings_text)
 
 
 if __name__ == "__main__":
