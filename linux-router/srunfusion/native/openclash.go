@@ -119,7 +119,7 @@ func renderOpenClashOverwriteScript(existing, campusServer string, enforceBootst
 		`	_sf_cfg="${CONFIG_FILE:-$1}"`,
 		fmt.Sprintf(`	_sf_rb="%s"`, rubyExpr),
 		`	if command -v write_ruby_part >/dev/null 2>&1; then`,
-		`		write_ruby_part "threads.each(&:join); threads.clear; yaml_file_path='$_sf_cfg'; sf_val = YAML.load_file(yaml_file_path); sf_val = {} unless sf_val.is_a?(Hash); $_sf_rb; File.open(yaml_file_path, 'w') { |f| YAML.dump(sf_val, f) }"`,
+		`		write_ruby_part "threads.each(&:join); threads.clear; if Value.is_a?(Hash); sf_val = Value; $_sf_rb; end"`,
 		`	elif command -v ruby >/dev/null 2>&1; then`,
 		`		ruby -ryaml -e "p = ARGV[0]; sf_val = YAML.load_file(p); sf_val = {} unless sf_val.is_a?(Hash); $_sf_rb; File.open(p, 'w') { |f| YAML.dump(sf_val, f) }" "$_sf_cfg"`,
 		`	fi`,

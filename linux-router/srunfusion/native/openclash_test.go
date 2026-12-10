@@ -377,7 +377,7 @@ func TestOpenClashOverwriteSyncIdempotentPreservesUserLinesAndRollsBack(t *testi
 	}
 	for _, want := range []string{
 		"ruby_edit \"$CONFIG_FILE\" \"['user']\" \"'keep'\"",
-		"threads.each(&:join); threads.clear;",
+		`write_ruby_part "threads.each(&:join); threads.clear; if Value.is_a?(Hash); sf_val = Value; $_sf_rb; end"`,
 		"sf_val['dns'] = {} unless sf_val['dns'].is_a?(Hash);",
 		"sf_val['dns']['default-nameserver'] = ['10.1.1.1'];",
 		"sf_val['dns']['proxy-server-nameserver'] = ['10.1.1.1'];",
@@ -386,6 +386,15 @@ func TestOpenClashOverwriteSyncIdempotentPreservesUserLinesAndRollsBack(t *testi
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing expected overwrite snippet %q:\n%s", want, body)
+		}
+	}
+	// Regression guard: write_ruby_part branch must mutate OpenClash's in-memory Value
+	// in place without YAML.load_file or File.open (otherwise init.d YAML.dump(Value) clobbers it).
+	for _, line := range strings.Split(body, "\n") {
+		if strings.Contains(line, "write_ruby_part \"") {
+			if strings.Contains(line, "YAML.load_file") || strings.Contains(line, "File.open") {
+				t.Fatalf("write_ruby_part branch must not reload/write file independently: %s", line)
+			}
 		}
 	}
 

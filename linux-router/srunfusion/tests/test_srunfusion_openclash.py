@@ -229,12 +229,20 @@ class OpenClashCoexistenceTests(unittest.TestCase):
         body = overwrite.read_text(encoding="utf-8")
         self.assertLess(body.index(BEGIN_MARKER), body.index(END_MARKER))
         self.assertLess(body.index(END_MARKER), body.rindex("\nexit 0\n"))
-        self.assertIn("threads.each(&:join); threads.clear;", body)
+        self.assertIn(
+            'write_ruby_part "threads.each(&:join); threads.clear; if Value.is_a?(Hash); sf_val = Value; $_sf_rb; end"',
+            body,
+        )
         self.assertIn("sf_val['dns'] = {} unless sf_val['dns'].is_a?(Hash);", body)
         self.assertIn("sf_val['dns']['default-nameserver'] = ['10.1.1.1'];", body)
         self.assertIn("sf_val['dns']['proxy-server-nameserver'] = ['10.1.1.1'];", body)
         self.assertIn("_f.delete('geosite:cn') if _f.is_a?(Array)", body)
         self.assertIn("ruby -ryaml", body)
+        # Regression guard: write_ruby_part must mutate Value in place, never YAML.load_file / File.open.
+        for line in body.splitlines():
+            if 'write_ruby_part "' in line:
+                self.assertNotIn("YAML.load_file", line)
+                self.assertNotIn("File.open", line)
 
         second = mgr.apply()
         self.assertFalse(second["changed"])
