@@ -173,6 +173,13 @@ OpenWrt LuCI 控制面板
 | **功能对等性** | 有线 PPPoE + 无线 DHCP/Portal + 双口/混合聚合 + IPv6 + LuCI 全命令 100% 对等 | 全部功能一致，共享 `/etc/srunfusion/*.json` 配置 |
 | **适用平台** | 交叉编译覆盖 14 个 Linux 架构 | 任意已装 Python 3 的架构（`all`） |
 
+### 透明代理（OpenClash / Passwall / MosDNS）深度共存与平滑迁移
+
+- **防火墙自愈与防冲突**：自动跳过 Fake-IP（`198.18.0.0/15`）、注册 OpenWrt `firewall.include` 响应 `firewall restart` 毫秒级自愈（`reconcile-firewall` / `SIGUSR1`），支持 `routing.passthrough_marks`（如 `0x162/0xffff`）、`routing.extra_excluded_cidrs` 与可选 `dns.hijack_lan_dns`（仅对 LAN 硬编码 `:53` 做本机 `dnsmasq` 重定向，绝不改写 WAN 出站 DNS）。
+- **OpenClash 钩子与终态覆写（按需开启、可回滚）**：支持受管同步 `openclash_custom_domain_dns_policy.list` / `openclash_custom_fake_filter.list` / `openclash_custom_rules.list`，以及 `openclash_custom_overwrite.sh` fail-closed 原地 `Value` Ruby 覆写（锁定 `default-nameserver` / `proxy-server-nameserver` 为校内 DNS、可选安全移除 `fake-ip-filter` 中的 `geosite:cn`，全程 `sh -n` 校验与 CAS 回滚）。
+- **多插件 DNS 污染只读诊断**：`srunfusion doctor` 与 LuCI 同步检测 `openclash.@dns_servers` 残余公网 DNS、`/tmp/dnsmasq.d/*.conf` 外部上游、`turboacc.dns_caching`、`mosdns` / `shadowsocksr` / `passwall` 及 `fwmark` 冲突。
+- **旧版 `srun71` 平滑迁移**：内置 `srunfusion migrate-srun71 --dry-run [--openclash-preset]`，无损转换 `/etc/srun71/config.json`、清理旧默认 `8.8.8.8` 并完整保留 `/etc/srun71/` 作为冷备；详见 [路由器详细使用与迁移手册](linux-router/srunfusion/docs/SRUNFUSION_USER_GUIDE.md)。
+
 ---
 
 ## 七、快速安装与源码构建

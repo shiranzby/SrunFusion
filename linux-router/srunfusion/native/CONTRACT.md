@@ -19,6 +19,8 @@ Backend contracts owned by routing agent in network.go / ipv6.go / dns.go:
 - `Apply(sessions []Session,full bool) (M,error)` source-only when false, full LAN when true, four policies, fw3/fw4 selection, `extra_excluded_cidrs`, `passthrough_marks`, and optional `dns.hijack_lan_dns`; `FirewallIntact() bool` kernel-truth self-heal probe; `ReconcileFirewallSignal(runtime string) M`; `Cleanup() error`.
 - `type IPv6Manager`, `NewIPv6Manager(c *Config,runtime string) *IPv6Manager`, `Apply(sessions []Session) (M,error)`, `Cleanup() error`. It owns odhcp6c lifecycle, PD callback `PDCallback(args []string) error` before config/manager lock.
 - `ApplyDNS(c *Config,runtime string) (M,error)`, `CleanupDNS(c *Config,runtime string) error`.
+- `ApplyOpenClash(c *Config,runtime string) (M,error)`, `CleanupOpenClash(c *Config,runtime string) error`, `InspectOpenClash(c *Config) M`: opt-in `.list` hooks + fail-closed `openclash_custom_overwrite.sh` in-place `Value` Ruby sync (`sh -n`, `0755`, CAS rollback) and read-only multi-plugin DNS pollution diagnostics.
+- `MigrateSrun71(sourcePath,targetPath string,dryRun,openclashPreset,force bool) (M,error)`: non-destructive `/etc/srun71/config.json` -> `/etc/srunfusion/config.json` migration preserving cold backup and hiding credentials.
 
 PPP lifecycle contracts owned by PPP agent in ppp.go / manager.go:
 

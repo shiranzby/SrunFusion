@@ -70,7 +70,7 @@ func mainAction(args []string) error {
 	}
 	switch action {
 	case "--help", "-h", "help":
-		fmt.Println("SrunFusion v" + Version + " 原生单文件，无需Python\n无参数进入菜单；config | monitor | time-menu | logs | doctor | status | install | uninstall | connect | stop | restart | rollback | daemon | reconcile-firewall | devices | ipv6-plan | import-legacy | pd-callback\nwifi-config | wifi-check | wifi-save | wifi-credential-save | wifi-status | wifi-channels | wifi-daemon | pppoe-check | pppoe-interface-save | pppoe-account-save | preferences-save\n--config 路径 --runtime 目录")
+		fmt.Println("SrunFusion v" + Version + " 原生单文件，无需Python\n无参数进入菜单；config | monitor | time-menu | logs | doctor | status | install | uninstall | connect | stop | restart | rollback | daemon | reconcile-firewall | devices | ipv6-plan | import-legacy | migrate-srun71 | pd-callback\nwifi-config | wifi-check | wifi-save | wifi-credential-save | wifi-status | wifi-channels | wifi-daemon | pppoe-check | pppoe-interface-save | pppoe-account-save | preferences-save\n--config 路径 --runtime 目录")
 		return nil
 	case "wifi-config":
 		return ConfigureWifi(wifiPath)
@@ -142,6 +142,13 @@ func mainAction(args []string) error {
 			return e
 		}
 		output(M{"state": "imported", "config": path, "credentials_hidden": true})
+		return nil
+	case "migrate-srun71":
+		report, e := runMigrateSrun71(path, rest)
+		if e != nil {
+			return e
+		}
+		output(report)
 		return nil
 	case "ipv6-plan":
 		c, e := LoadConfig(path)

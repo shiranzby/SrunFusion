@@ -38,6 +38,118 @@ def output(value):
     print(json.dumps(value, ensure_ascii=False), flush=True)
 
 
+def recommended_coexistence_preview(campus_server='10.1.1.1'):
+    server = (campus_server or '10.1.1.1').strip() or '10.1.1.1'
+    return {
+        'dns': {
+            'enabled': True,
+            'campus_only': True,
+            'servers': [],
+            'campus_enabled': True,
+            'campus_server': server,
+            'openclash_sync': True,
+            'openclash_direct_rules': True,
+            'openclash_overwrite_sync': True,
+            'openclash_enforce_bootstrap_dns': True,
+            'openclash_strip_geosite_cn': True,
+        },
+        'routing': {
+            'passthrough_marks': ['0x162/0xffff'],
+        },
+    }
+
+
+def migrate_srun71_config(source_path='/etc/srun71/config.json', target_path=DEFAULT_CONFIG,
+                          dry_run=False, openclash_preset=False, force=False):
+    src = os.path.normpath((source_path or '/etc/srun71/config.json').strip() or '/etc/srun71/config.json')
+    dst = os.path.normpath((target_path or DEFAULT_CONFIG).strip() or DEFAULT_CONFIG)
+    if src == dst:
+        raise ValueError('源配置与目标配置路径不能相同，请保留旧配置作为冷备')
+    if not os.path.exists(src):
+        raise FileNotFoundError('未找到旧版 srun71 配置文件')
+    if not dry_run and not force and os.path.exists(dst):
+        raise ValueError('目标配置已存在，未覆盖（可先使用 --dry-run 预检或显式传入 --force）')
+
+    migrated = load_config(src)
+    changes = []
+    source_version = migrated.get('version', '1.0')
+    if source_version != '1.0':
+        migrated['version'] = '1.0'
+        changes.append('version: %s -> 1.0' % source_version)
+
+    dns_cfg = dict(migrated.get('dns') or {})
+    routing_cfg = dict(migrated.get('routing') or {})
+    campus_server = str(dns_cfg.get('campus_server') or '10.1.1.1').strip() or '10.1.1.1'
+    dns_cfg['campus_server'] = campus_server
+    dns_cfg.setdefault('campus_enabled', True)
+    if not dns_cfg.get('campus_domains'):
+        dns_cfg['campus_domains'] = ['nchu.edu.cn']
+
+    if 'servers' in dns_cfg and isinstance(dns_cfg['servers'], list):
+        orig_servers = list(dns_cfg['servers'])
+        filtered = [s for s in orig_servers if str(s).strip() != '8.8.8.8']
+        if len(filtered) != len(orig_servers):
+            if not filtered and not dns_cfg.get('campus_only', False):
+                filtered = [campus_server]
+            dns_cfg['servers'] = filtered
+            changes.append('removed legacy 8.8.8.8 from dns.servers')
+
+    if openclash_preset:
+        dns_cfg.update({
+            'enabled': True,
+            'campus_only': True,
+            'campus_enabled': True,
+            'servers': [],
+            'openclash_sync': True,
+            'openclash_direct_rules': True,
+            'openclash_overwrite_sync': True,
+            'openclash_enforce_bootstrap_dns': True,
+            'openclash_strip_geosite_cn': True,
+        })
+        marks = list(routing_cfg.get('passthrough_marks') or [])
+        if not any(str(m).strip().lower() == '0x162/0xffff' for m in marks):
+            marks.append('0x162/0xffff')
+        routing_cfg['passthrough_marks'] = marks
+        changes.append('applied OpenClash campus coexistence preset (campus_only + hooks + overwrite + passthrough 0x162/0xffff)')
+
+    migrated['dns'] = dns_cfg
+    migrated['routing'] = routing_cfg
+
+    if dns_cfg.get('enabled', False):
+        resolve_dns_upstreams(dns_cfg)
+        campus_rules(dns_cfg)
+    if dns_cfg.get('openclash_sync', False) or dns_cfg.get('openclash_overwrite_sync', False):
+        campus_rules(dict(dns_cfg, campus_enabled=True))
+    if routing_cfg.get('passthrough_marks'):
+        RoutingManager._parse_passthrough_marks(routing_cfg['passthrough_marks'])
+
+    if not dry_run:
+        save_config(migrated, dst)
+
+    profiles = migrated.get('profiles') or []
+    legacy_wifi = os.path.join(os.path.dirname(src), 'wifi.json')
+    return {
+        'state': 'dry_run' if dry_run else 'migrated',
+        'source': src,
+        'target': dst,
+        'source_preserved': True,
+        'target_exists': os.path.exists(dst),
+        'credentials_hidden': True,
+        'profile_count': len(profiles),
+        'enabled_profiles': sum(1 for p in profiles if p.get('enabled', True)),
+        'profile_ids': [p.get('id', '') for p in profiles],
+        'openclash_preset': bool(openclash_preset),
+        'legacy_wifi_config_detected': os.path.exists(legacy_wifi),
+        'changes': changes,
+        'recommended_coexistence_preview': recommended_coexistence_preview(campus_server),
+        'next_steps': [
+            '1. 运行 srunfusion doctor 核查依赖与多插件 DNS 诊断（零中断只读）',
+            '2. 切流窗口执行: /etc/init.d/srun71 stop && /etc/init.d/srun71 disable && /etc/init.d/srunfusion enable && /etc/init.d/srunfusion start',
+            '3. 保留 /etc/srun71 作为冷备；如需秒级回退: /etc/init.d/srunfusion stop && /etc/init.d/srun71 start',
+        ],
+    }
+
+
 def reconcile_firewall_signal(runtime_dir=RUNTIME, proc_root='/proc', killer=None):
     status = read_json(os.path.join(runtime_dir, 'status.json'), {})
     pid = status.get('pid') if isinstance(status, dict) else None
@@ -1096,7 +1208,7 @@ def main(argv=None):
     if action in ('help', '-h', '--help'):
         print('SrunFusion v1.0.3 单文件版\n无参数进入交互菜单。\n'
               'menu | config | monitor | logs | doctor | install | uninstall | connect | stop | restart | '
-              'daemon | reconcile-firewall | status | time | rollback | devices | ipv6-plan [--config 路径]\n'
+              'daemon | reconcile-firewall | migrate-srun71 | status | time | rollback | devices | ipv6-plan [--config 路径]\n'
               'wifi-config | wifi-daemon [--config 无线配置路径] | wifi-status | wifi-channels\n'
               'wifi-credential-save | pppoe-account-save | preferences-save')
         return 0
@@ -1128,6 +1240,38 @@ def main(argv=None):
         imported['time'] = dict(imported.get('time', {}), bootstrap_protocol='srun3')
         save_config(imported, path)
         output({'state': 'imported', 'config': path, 'credentials_hidden': True})
+        return 0
+    if action == 'migrate-srun71':
+        source_path = '/etc/srun71/config.json'
+        dry_run = False
+        openclash_preset = False
+        force = False
+        idx = 1
+        while idx < len(args):
+            flag = args[idx]
+            if flag == '--source':
+                if idx + 1 >= len(args):
+                    raise ValueError('缺少 --source 路径参数')
+                source_path = args[idx + 1]
+                idx += 2
+            elif flag == '--dry-run':
+                dry_run = True
+                idx += 1
+            elif flag == '--openclash-preset':
+                openclash_preset = True
+                idx += 1
+            elif flag == '--force':
+                force = True
+                idx += 1
+            else:
+                raise ValueError('未知 migrate-srun71 参数：' + flag)
+        output(migrate_srun71_config(
+            source_path=source_path,
+            target_path=path,
+            dry_run=dry_run,
+            openclash_preset=openclash_preset,
+            force=force,
+        ))
         return 0
     if action == 'devices':
         output(devices())
