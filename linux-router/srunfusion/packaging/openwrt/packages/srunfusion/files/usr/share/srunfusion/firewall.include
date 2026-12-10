@@ -1,0 +1,10 @@
+#!/bin/sh
+# Reconcile SrunFusion owned firewall rules after OpenWrt firewall reloads
+# without restarting PPPoE sessions or modifying other plugins' chains.
+if [ -x /usr/bin/srunfusion ]; then
+	/usr/bin/srunfusion reconcile-firewall >/dev/null 2>&1 || :
+elif [ -x /usr/bin/srunfusion.py ]; then
+	python="$(command -v python3.9 || command -v python3 || true)"
+	[ -n "$python" ] && "$python" -X utf8 /usr/bin/srunfusion.py reconcile-firewall >/dev/null 2>&1 || :
+fi
+exit 0

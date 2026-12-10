@@ -116,7 +116,8 @@ def discover_loaded_snippet_dir(proc='/proc'):
 
 class DNSManager:
     def __init__(self, config, runtime_dir='/var/run/srunfusion', runner=None):
-        self.config = config.get('dns', {})
+        self.full_config = config if isinstance(config, dict) else {}
+        self.config = self.full_config.get('dns', {})
         self.runtime = runtime_dir
         snippet_dir = self.config.get('snippet_dir') or discover_loaded_snippet_dir() or '/tmp/dnsmasq.d'
         self.path = os.path.join(snippet_dir, 'srunfusion-dns.conf')
@@ -144,10 +145,12 @@ class DNSManager:
             raise OSError('dnsmasq could not load the Srun DNS upstreams')
 
     def _apply_openclash(self):
-        return OpenClashManager({'dns': self.config}, self.runtime, self.runner).apply()
+        return OpenClashManager({'dns': self.config, 'routing': self.full_config.get('routing', {})},
+                                self.runtime, self.runner).apply()
 
     def _cleanup_openclash(self):
-        OpenClashManager({'dns': self.config}, self.runtime, self.runner).cleanup()
+        OpenClashManager({'dns': self.config, 'routing': self.full_config.get('routing', {})},
+                         self.runtime, self.runner).cleanup()
 
     def _cleanup_snippet(self):
         if not os.path.exists(self.journal):

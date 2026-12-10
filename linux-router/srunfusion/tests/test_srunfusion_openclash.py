@@ -83,17 +83,20 @@ class OpenClashCoexistenceTests(unittest.TestCase):
         fake_filter.write_text("*.lan\n+.custom.example\n", encoding="utf-8")
         rules.write_text("script:\nrules:\n  - DOMAIN-SUFFIX,user.example,DIRECT\n", encoding="utf-8")
 
-        cfg = {"dns": {
-            "enabled": True,
-            "campus_only": True,
-            "campus_enabled": True,
-            "campus_server": "10.1.1.1",
-            "campus_domains": ["nchu.edu.cn", "campus.local"],
-            "openclash_sync": True,
-            "openclash_direct_rules": True,
-            "openclash_edu_fallback": True,
-            "openclash_dir": str(self.custom_dir),
-        }}
+        cfg = {
+            "routing": {"extra_excluded_cidrs": ["100.35.0.0/16"]},
+            "dns": {
+                "enabled": True,
+                "campus_only": True,
+                "campus_enabled": True,
+                "campus_server": "10.1.1.1",
+                "campus_domains": ["nchu.edu.cn", "campus.local"],
+                "openclash_sync": True,
+                "openclash_direct_rules": True,
+                "openclash_edu_fallback": True,
+                "openclash_dir": str(self.custom_dir),
+            },
+        }
         mgr = OpenClashManager(cfg, str(self.runtime), runner=uci)
         first = mgr.apply()
         self.assertEqual(first["state"], "applied")
@@ -110,6 +113,7 @@ class OpenClashCoexistenceTests(unittest.TestCase):
         rules_text = rules.read_text(encoding="utf-8")
         self.assertIn("  - DOMAIN-SUFFIX,nchu.edu.cn,DIRECT\n", rules_text)
         self.assertIn("  - IP-CIDR,10.1.1.1/32,DIRECT,no-resolve\n", rules_text)
+        self.assertIn("  - IP-CIDR,100.35.0.0/16,DIRECT,no-resolve\n", rules_text)
         self.assertIn("  - DOMAIN-SUFFIX,user.example,DIRECT\n", rules_text)
 
         second = mgr.apply()

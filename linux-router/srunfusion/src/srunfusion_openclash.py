@@ -158,7 +158,7 @@ def render_fake_filter(existing, domains, edu_fallback=False):
     return cleaned + block
 
 
-def render_direct_rules(existing, domains, campus_server, edu_fallback=False):
+def render_direct_rules(existing, domains, campus_server, edu_fallback=False, extra_cidrs=None):
     cleaned, _ = strip_managed_block(existing)
     candidates = ["DOMAIN-SUFFIX,%s,DIRECT" % domain for domain in domains]
     if edu_fallback:
@@ -168,6 +168,12 @@ def render_direct_rules(existing, domains, campus_server, edu_fallback=False):
         candidates.append("IP-CIDR,%s/32,DIRECT,no-resolve" % ip_obj)
     else:
         candidates.append("IP-CIDR6,%s/128,DIRECT,no-resolve" % ip_obj)
+    for cidr in extra_cidrs or ():
+        try:
+            net_obj = ipaddress.IPv4Network(str(cidr).strip(), strict=False)
+            candidates.append("IP-CIDR,%s,DIRECT,no-resolve" % net_obj)
+        except ValueError:
+            pass
 
     if not cleaned.strip():
         seen = set()
@@ -304,6 +310,7 @@ def detect_fwmark_conflicts(rules_text):
 class OpenClashManager:
     def __init__(self, config, runtime_dir="/var/run/srunfusion", runner=None):
         self.dns = config.get("dns", {}) if isinstance(config, dict) else {}
+        self.routing = config.get("routing", {}) if isinstance(config, dict) else {}
         self.runtime = runtime_dir
         self.journal_path = os.path.join(runtime_dir, "openclash.json")
         self.runner = runner or subprocess.run
@@ -389,9 +396,10 @@ class OpenClashManager:
             ),
         ]
         if direct_rules:
+            extra_cidrs = self.routing.get("extra_excluded_cidrs") or ()
             file_specs.append((
                 os.path.join(custom_dir, "openclash_custom_rules.list"),
-                lambda text: render_direct_rules(text, domains, campus_server, edu_fallback),
+                lambda text: render_direct_rules(text, domains, campus_server, edu_fallback, extra_cidrs=extra_cidrs),
             ))
 
         for path, renderer in file_specs:

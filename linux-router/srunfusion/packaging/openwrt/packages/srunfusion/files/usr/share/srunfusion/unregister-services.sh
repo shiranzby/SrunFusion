@@ -20,3 +20,9 @@ for service in srunfusion-pppoe srunfusion-wifi; do
 	fi
 	rm -f -- "$link" || exit 1
 done
+if [ -z "$root" ] && command -v uci >/dev/null 2>&1 && [ -f /etc/config/firewall ]; then
+	fw_path="$(uci -q get firewall.srunfusion.path 2>/dev/null || true)"
+	if [ "$fw_path" = "/usr/share/srunfusion/firewall.include" ]; then
+		uci -q delete firewall.srunfusion && uci -q commit firewall || :
+	fi
+fi

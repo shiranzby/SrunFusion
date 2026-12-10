@@ -101,6 +101,7 @@ def package_data(files, source=None, runtime="python"):
         name = path.relative_to(files).as_posix()
         executable = (
             path.suffix == ".sh"
+            or name.endswith("firewall.include")
             or "/init.d/" in name
             or name.startswith("etc/udhcpc.user.d/")
         )

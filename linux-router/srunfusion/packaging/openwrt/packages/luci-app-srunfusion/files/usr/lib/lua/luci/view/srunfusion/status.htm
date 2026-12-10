@@ -97,6 +97,7 @@ local ipv6_settings = ipv6_settings or {
 local dns_settings = dns_settings or {
     enabled = true, campus_only = false, servers = "10.1.1.1",
     campus_server = "10.1.1.1", campus_domains = "nchu.edu.cn",
+    hijack_lan_dns = false,
     openclash_sync = false, openclash_direct_rules = true, openclash_edu_fallback = false
 }
 local openclash_diag = type(openclash_diag) == "table" and openclash_diag or {
@@ -1753,6 +1754,22 @@ local summary_ipv6 = type(monitor_pppoe_summary.ipv6) == "table" and #monitor_pp
               </div>
             </div>
           </div>
+          <div class="cbi-value">
+            <label class="cbi-value-title" for="srunfusion-extra-excluded-cidrs"><%:额外绕行网段（组网 / 专网）%></label>
+            <div class="cbi-value-field">
+              <input class="cbi-input-text" id="srunfusion-extra-excluded-cidrs" name="routing_extra_excluded_cidrs"
+                value="<%=escape(routing_settings.extra_excluded_cidrs_text or '')%>" placeholder="如 100.35.0.0/16">
+              <span class="cbi-value-description"><%:逗号或空格分隔的 IPv4 CIDR；跳过多线标记，且在开启 OpenClash 直连规则时同步加入 DIRECT。%></span>
+            </div>
+          </div>
+          <div class="cbi-value">
+            <label class="cbi-value-title" for="srunfusion-passthrough-marks"><%:外部代理透传标记（fwmark/mask）%></label>
+            <div class="cbi-value-field">
+              <input class="cbi-input-text" id="srunfusion-passthrough-marks" name="routing_passthrough_marks"
+                value="<%=escape(routing_settings.passthrough_marks_text or '')%>" placeholder="如 0x162/0xffff">
+              <span class="cbi-value-description"><%:已带该标记的包直接跳过多线分类与 LAN DNS 劫持，避免与 TPROXY 规则竞争（掩码不得重叠 0x00ff0000）。%></span>
+            </div>
+          </div>
         </section>
 
         <section class="srunfusion-drawer-card">
@@ -1857,6 +1874,12 @@ local summary_ipv6 = type(monitor_pppoe_summary.ipv6) == "table" and #monitor_pp
                 <input class="cbi-input-text" id="srunfusion-dns-campus-server" name="dns_campus_server"
                   value="<%=escape(dns_settings.campus_server or '10.1.1.1')%>" placeholder="10.1.1.1">
               </div>
+            </div>
+          </div>
+          <div class="cbi-value">
+            <div class="cbi-value-field">
+              <label><input type="checkbox" id="srunfusion-dns-hijack-lan" name="dns_hijack_lan_dns"
+                value="1" <%=dns_settings.hijack_lan_dns and "checked" or ""%>> <%:兜底劫持 LAN 硬编码 :53 至本机 dnsmasq（兼容写死 8.8.8.8 的子设备，不改写 WAN 出站）%></label>
             </div>
           </div>
           <div class="cbi-value">

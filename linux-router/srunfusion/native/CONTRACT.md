@@ -16,7 +16,7 @@ Shared types owned by root in core.go:
 Backend contracts owned by routing agent in network.go / ipv6.go / dns.go:
 
 - `type NetworkManager struct`, `NewNetworkManager(c *Config,runtime string) *NetworkManager`.
-- `Apply(sessions []Session,full bool) (M,error)` source-only when false, full LAN when true, four policies and fw3/fw4 selection; `Cleanup() error`.
+- `Apply(sessions []Session,full bool) (M,error)` source-only when false, full LAN when true, four policies, fw3/fw4 selection, `extra_excluded_cidrs`, `passthrough_marks`, and optional `dns.hijack_lan_dns`; `FirewallIntact() bool` kernel-truth self-heal probe; `ReconcileFirewallSignal(runtime string) M`; `Cleanup() error`.
 - `type IPv6Manager`, `NewIPv6Manager(c *Config,runtime string) *IPv6Manager`, `Apply(sessions []Session) (M,error)`, `Cleanup() error`. It owns odhcp6c lifecycle, PD callback `PDCallback(args []string) error` before config/manager lock.
 - `ApplyDNS(c *Config,runtime string) (M,error)`, `CleanupDNS(c *Config,runtime string) error`.
 

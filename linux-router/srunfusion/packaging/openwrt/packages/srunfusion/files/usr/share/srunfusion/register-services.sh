@@ -19,3 +19,13 @@ for service in srunfusion-pppoe srunfusion-wifi; do
 	link="${root}/etc/init.d/$service"
 	[ -L "$link" ] || ln -s "../../usr/share/srunfusion/init.d/$service" "$link" || exit 1
 done
+if [ -z "$root" ] && command -v uci >/dev/null 2>&1 && [ -f /etc/config/firewall ]; then
+	fw_path="$(uci -q get firewall.srunfusion.path 2>/dev/null || true)"
+	if [ -z "$fw_path" ] || [ "$fw_path" = "/usr/share/srunfusion/firewall.include" ]; then
+		uci -q set firewall.srunfusion=include &&
+			uci -q set firewall.srunfusion.type='script' &&
+			uci -q set firewall.srunfusion.path='/usr/share/srunfusion/firewall.include' &&
+			uci -q set firewall.srunfusion.reload='1' &&
+			uci -q commit firewall || :
+	fi
+fi

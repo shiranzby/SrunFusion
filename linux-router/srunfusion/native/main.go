@@ -70,7 +70,7 @@ func mainAction(args []string) error {
 	}
 	switch action {
 	case "--help", "-h", "help":
-		fmt.Println("SrunFusion v" + Version + " 原生单文件，无需Python\n无参数进入菜单；config | monitor | time-menu | logs | doctor | status | install | uninstall | connect | stop | restart | rollback | daemon | devices | ipv6-plan | import-legacy | pd-callback\nwifi-config | wifi-check | wifi-save | wifi-credential-save | wifi-status | wifi-channels | wifi-daemon | pppoe-check | pppoe-interface-save | pppoe-account-save | preferences-save\n--config 路径 --runtime 目录")
+		fmt.Println("SrunFusion v" + Version + " 原生单文件，无需Python\n无参数进入菜单；config | monitor | time-menu | logs | doctor | status | install | uninstall | connect | stop | restart | rollback | daemon | reconcile-firewall | devices | ipv6-plan | import-legacy | pd-callback\nwifi-config | wifi-check | wifi-save | wifi-credential-save | wifi-status | wifi-channels | wifi-daemon | pppoe-check | pppoe-interface-save | pppoe-account-save | preferences-save\n--config 路径 --runtime 目录")
 		return nil
 	case "wifi-config":
 		return ConfigureWifi(wifiPath)
@@ -110,6 +110,9 @@ func mainAction(args []string) error {
 		return nil
 	case "pd-callback":
 		return PDCallback(rest)
+	case "reconcile-firewall":
+		output(ReconcileFirewallSignal(RuntimeRoot))
+		return nil
 	case "service-recover":
 		if len(rest) != 2 {
 			return errors.New("恢复参数无效")

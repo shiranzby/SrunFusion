@@ -61,6 +61,8 @@ class Kernel:
     def __init__(self):
         self.calls = []
         self.chains = set()
+        self.iptables_rules = set()
+        self.track_rules = False
         self.rules = "0: from all lookup local\n32766: from all lookup main\n"
         self.occupied = set()
         self.fail_restore = False
@@ -104,6 +106,21 @@ class Kernel:
                 self.chains.add(chain)
             if "-X" in argv:
                 self.chains.discard(chain)
+            if self.track_rules:
+                table = argv[3]
+                if "-A" in argv:
+                    idx = argv.index("-A")
+                    self.iptables_rules.add((table,) + tuple(argv[idx + 1:]))
+                elif "-I" in argv:
+                    idx = argv.index("-I")
+                    self.iptables_rules.add((table, argv[idx + 1]) + tuple(argv[idx + 3:]))
+                elif "-D" in argv:
+                    idx = argv.index("-D")
+                    self.iptables_rules.discard((table,) + tuple(argv[idx + 1:]))
+                elif "-C" in argv:
+                    idx = argv.index("-C")
+                    key = (table,) + tuple(argv[idx + 1:])
+                    return result() if key in self.iptables_rules else result(1, stderr="Bad rule (does a matching rule exist in that chain?).")
         if argv[0] == "iptables-restore" and self.fail_restore:
             return result(1, stderr="Couldn't load target CONNMARK")
         return result()
@@ -398,6 +415,64 @@ class RoutingTests(unittest.TestCase):
         self.assertIn("-A SF_NAT -o wlan1 -m mark --mark 0x00fb0000/0x00ff0000 -j MASQUERADE", nat)
         self.assertIn("--mode nth --every 2 --packet 0 -j MARK --set-xmark 0x000b0000/0x00ff0000", mangle)
         self.assertIn("--set-xmark 0x00fb0000/0x00ff0000", mangle)
+
+    def test_firewall_self_heal_after_external_flush(self):
+        self.kernel.track_rules = True
+        manager = RoutingManager(
+            {"routing": {"enabled": True}, "dns": {"hijack_lan_dns": True, "campus_server": "10.1.1.1"}},
+            self.directory.name, self.kernel,
+        )
+        manager.apply(self.sessions)
+        self.assertTrue(manager.firewall_intact())
+        resource_count = len(manager.state["resources"])
+
+        # Simulate /etc/init.d/firewall restart wiping chains and rules.
+        self.kernel.chains.clear()
+        self.kernel.iptables_rules.clear()
+        self.assertFalse(manager.firewall_intact())
+
+        manager.apply(self.sessions)
+        self.assertTrue(manager.firewall_intact())
+        self.assertIn(("mangle", "SF_MARK"), self.kernel.chains)
+        self.assertIn(("nat", "SF_NAT"), self.kernel.chains)
+        self.assertIn(("nat", "SF_DNS"), self.kernel.chains)
+        self.assertEqual(len(manager.state["resources"]), resource_count)
+
+    def test_extra_excluded_cidrs_passthrough_marks_and_hijack_lan_dns(self):
+        manager = RoutingManager(
+            {
+                "routing": {
+                    "enabled": True,
+                    "extra_excluded_cidrs": ["100.35.0.0/16"],
+                    "passthrough_marks": ["0x162/0xffff"],
+                },
+                "dns": {"hijack_lan_dns": True, "campus_server": "10.1.1.1"},
+            },
+            self.directory.name, self.kernel,
+        )
+        manager.apply(self.sessions)
+        mangle = self.payload("mangle")
+        self.assertLess(mangle.index("-A SF_MARK -d 100.35.0.0/16 -j RETURN"), mangle.index("--restore-mark"))
+        self.assertLess(mangle.index("-A SF_MARK -m mark --mark 0x162/0xffff -j RETURN"), mangle.index("--restore-mark"))
+        dns_payload = [p for _, p in self.kernel.calls if p and "-F SF_DNS" in p][-1]
+        for want in (
+            "-A SF_DNS -d 192.168.6.0/24 -j RETURN",
+            "-A SF_DNS -d 10.1.1.1/32 -j RETURN",
+            "-A SF_DNS -d 198.18.0.0/15 -j RETURN",
+            "-A SF_DNS -m mark --mark 0x162/0xffff -j RETURN",
+            "-A SF_DNS -p udp --dport 53 -j REDIRECT --to-ports 53",
+            "-A SF_DNS -p tcp --dport 53 -j REDIRECT --to-ports 53",
+        ):
+            self.assertIn(want, dns_payload)
+        self.assertFalse(any("OUTPUT" in command for command in self.commands()))
+
+        for bad in (
+            {"enabled": True, "extra_excluded_cidrs": ["not-a-cidr"]},
+            {"enabled": True, "passthrough_marks": ["0x162"]},
+            {"enabled": True, "passthrough_marks": ["0x10000/0xff0000"]},
+        ):
+            with self.assertRaises(RoutingError):
+                RoutingManager({"routing": bad}, self.directory.name, self.kernel)
 
 
 if __name__ == "__main__":

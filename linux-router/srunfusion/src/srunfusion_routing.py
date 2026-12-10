@@ -28,7 +28,9 @@ class RoutingManager:
 
     def __init__(self, config, runtime_dir="/var/run/srunfusion", runner=None):
         routing = config.get("routing", {}) if isinstance(config, dict) else getattr(config, "routing", {})
+        dns = config.get("dns", {}) if isinstance(config, dict) else getattr(config, "dns", {})
         self.options = dict(routing or {})
+        self.dns_options = dict(dns or {})
         self.enabled = self.options.get("enabled", False)
         if not isinstance(self.enabled, bool):
             raise RoutingError("routing.enabled must be an explicit boolean")
@@ -42,6 +44,10 @@ class RoutingManager:
         self.policy = self.options.get("policy", "balanced")
         if self.policy not in ("balanced", "equal", "round_robin", "primary"):
             raise RoutingError("routing.policy must be balanced, equal, round_robin or primary")
+        self.extra_excluded = self._parse_extra_excluded(self.options.get("extra_excluded_cidrs"))
+        self.passthrough_marks = self._parse_passthrough_marks(self.options.get("passthrough_marks"))
+        self.hijack_lan_dns = bool(self.dns_options.get("hijack_lan_dns", False))
+        self.campus_server = str(self.dns_options.get("campus_server") or "10.1.1.1").strip()
         self.runner = runner or self._run
         self.real_runner = runner is None
         self.directory = os.path.abspath(runtime_dir)
@@ -82,8 +88,93 @@ class RoutingManager:
             if os.path.exists(temporary):
                 os.unlink(temporary)
 
+    @staticmethod
+    def _parse_extra_excluded(raw):
+        if raw is None:
+            return ()
+        if not isinstance(raw, (list, tuple)):
+            raise RoutingError("routing.extra_excluded_cidrs must be a list of IPv4 CIDRs")
+        result = []
+        seen = set()
+        for item in raw:
+            if not isinstance(item, str):
+                raise RoutingError("Invalid routing.extra_excluded_cidrs entry")
+            text = item.strip()
+            if not text:
+                continue
+            try:
+                cidr = str(ipaddress.IPv4Network(text, strict=False))
+            except ValueError as error:
+                raise RoutingError("Invalid routing.extra_excluded_cidrs entry: " + text) from error
+            if cidr not in seen:
+                seen.add(cidr)
+                result.append(cidr)
+        return tuple(result)
+
+    @staticmethod
+    def _parse_passthrough_marks(raw):
+        if raw is None:
+            return ()
+        if not isinstance(raw, (list, tuple)):
+            raise RoutingError("routing.passthrough_marks must be a list of value/mask strings")
+        result = []
+        seen = set()
+        for item in raw:
+            if not isinstance(item, str):
+                raise RoutingError("Invalid routing.passthrough_marks entry")
+            text = item.strip()
+            if not text:
+                continue
+            parts = text.split("/")
+            if len(parts) != 2:
+                raise RoutingError("Invalid routing.passthrough_marks entry (require value/mask): " + text)
+            try:
+                val = int(parts[0].strip(), 0)
+                mask = int(parts[1].strip(), 0)
+            except ValueError as error:
+                raise RoutingError("Invalid routing.passthrough_marks entry: " + text) from error
+            if not (0 <= val <= 0xffffffff) or not (1 <= mask <= 0xffffffff):
+                raise RoutingError("Invalid routing.passthrough_marks entry: " + text)
+            if mask & 0x00ff0000:
+                raise RoutingError("routing.passthrough_marks entry overlaps srunfusion reserved mark mask 0x00ff0000: " + text)
+            expr = "0x%x/0x%x" % (val & mask, mask)
+            if expr not in seen:
+                seen.add(expr)
+                result.append(expr)
+        return tuple(result)
+
+    def _resource_present(self, delete):
+        if delete and delete[0] in ("iptables", "ip6tables"):
+            if "-X" in delete:
+                probe = delete.copy()
+                probe[probe.index("-X")] = "-S"
+                return self._call(probe, check=False).returncode == 0
+            if "-D" in delete:
+                probe = delete.copy()
+                probe[probe.index("-D")] = "-C"
+                return self._call(probe, check=False).returncode == 0
+        return True
+
+    def firewall_intact(self):
+        fw_items = [
+            item for item in self.state["resources"]
+            if item["group"] in ("firewall", "dns_hijack")
+            or item["group"].startswith(("forward:", "mss:"))
+        ]
+        if not fw_items:
+            return True
+        for item in self.state["resources"]:
+            delete = item["delete"]
+            if delete and delete[0] in ("iptables", "ip6tables"):
+                if not self._resource_present(delete):
+                    return False
+        return True
+
     def _own(self, group, create, delete):
         if any(item["delete"] == delete for item in self.state["resources"]):
+            if self._resource_present(delete):
+                return
+            self._call(create)
             return
         self._call(create)
         self.state["resources"].append({"group": group, "delete": delete})
@@ -237,11 +328,13 @@ class RoutingManager:
                 exists = self._call(["iptables", "-w", "-t", table, "-S", chain], check=False)
                 if exists.returncode == 0:
                     raise RoutingError("Firewall chain %s already exists without srunfusion ownership" % chain)
-                self._own("firewall", ["iptables", "-w", "-t", table, "-N", chain], delete)
+            self._own("firewall", ["iptables", "-w", "-t", table, "-N", chain], delete)
         selected = sessions[:1] if self.policy == "primary" else sessions
         mark = ["*mangle", "-F SF_MARK"]
-        for network in dict.fromkeys((self.network,) + self.EXCLUDED):
+        for network in dict.fromkeys((self.network,) + self.EXCLUDED + self.extra_excluded):
             mark.append("-A SF_MARK -d %s -j RETURN" % network)
+        for passthrough in self.passthrough_marks:
+            mark.append("-A SF_MARK -m mark --mark %s -j RETURN" % passthrough)
         mark.append("-A SF_MARK -j CONNMARK --restore-mark --nfmask %s --ctmask %s" % (self.MARK_MASK, self.MARK_MASK))
         for session in sessions:
             mark.append("-A SF_MARK -m mark --mark %s -j RETURN" % self._mark(session))
@@ -293,6 +386,36 @@ class RoutingManager:
                 ("mangle", "PREROUTING", ["-i", self.lan, "-s", self.network, "-m", "comment", "--comment", "srunfusion:owned", "-j", "SF_MARK"])):
             prefix = ["iptables", "-w", "-t", table]
             self._own("firewall", prefix + ["-A", parent] + arguments, prefix + ["-D", parent] + arguments)
+        if self.hijack_lan_dns:
+            delete_dns = ["iptables", "-w", "-t", "nat", "-X", "SF_DNS"]
+            if not any(item["delete"] == delete_dns for item in self.state["resources"]):
+                exists = self._call(["iptables", "-w", "-t", "nat", "-S", "SF_DNS"], check=False)
+                if exists.returncode == 0:
+                    raise RoutingError("Firewall chain SF_DNS already exists without srunfusion ownership")
+            self._own("dns_hijack", ["iptables", "-w", "-t", "nat", "-N", "SF_DNS"], delete_dns)
+            dns_rules = ["*nat", "-F SF_DNS", "-A SF_DNS -d %s -j RETURN" % self.network]
+            try:
+                campus_ip = ipaddress.IPv4Address(self.campus_server)
+                dns_rules.append("-A SF_DNS -d %s/32 -j RETURN" % campus_ip)
+            except ValueError:
+                pass
+            dns_rules.extend([
+                "-A SF_DNS -d 127.0.0.0/8 -j RETURN",
+                "-A SF_DNS -d 198.18.0.0/15 -j RETURN",
+            ])
+            for passthrough in self.passthrough_marks:
+                dns_rules.append("-A SF_DNS -m mark --mark %s -j RETURN" % passthrough)
+            dns_rules.extend([
+                "-A SF_DNS -p udp --dport 53 -j REDIRECT --to-ports 53",
+                "-A SF_DNS -p tcp --dport 53 -j REDIRECT --to-ports 53",
+                "COMMIT",
+            ])
+            self._call(["iptables-restore", "--noflush"], "\n".join(dns_rules) + "\n")
+            dns_args = ["-i", self.lan, "-s", self.network, "-m", "comment", "--comment", "srunfusion:owned", "-j", "SF_DNS"]
+            self._own("dns_hijack", ["iptables", "-w", "-t", "nat", "-A", "PREROUTING"] + dns_args,
+                      ["iptables", "-w", "-t", "nat", "-D", "PREROUTING"] + dns_args)
+        else:
+            self._remove_group("dns_hijack")
         # New PPP units are not necessarily known to fw3's WAN zone. Grant
         # only the configured LAN and managed session, with stateful return.
         for session in sessions:
@@ -353,6 +476,7 @@ class RoutingManager:
                 self._firewall(active)
             else:
                 self._remove_group("firewall")
+                self._remove_group("dns_hijack")
             for identity in old:
                 if identity not in keep:
                     self._remove_group("source:" + identity)

@@ -134,6 +134,7 @@ func TestOpenClashSyncIdempotentPreservesUserEntriesAndRollsBackCleanly(t *testi
 	}
 
 	c := DefaultConfig()
+	c.Routing["extra_excluded_cidrs"] = []string{"100.35.0.0/16"}
 	c.DNS = M{
 		"enabled":                true,
 		"campus_only":            true,
@@ -173,7 +174,7 @@ func TestOpenClashSyncIdempotentPreservesUserEntriesAndRollsBackCleanly(t *testi
 
 	rulesRaw, _ := os.ReadFile(rulesPath)
 	rulesText := string(rulesRaw)
-	for _, want := range []string{"  - DOMAIN-SUFFIX,nchu.edu.cn,DIRECT\n", "  - DOMAIN-SUFFIX,campus.local,DIRECT\n", "  - DOMAIN-SUFFIX,edu.cn,DIRECT\n", "  - IP-CIDR,10.1.1.1/32,DIRECT,no-resolve\n", "  - DOMAIN-SUFFIX,user.example,DIRECT\n"} {
+	for _, want := range []string{"  - DOMAIN-SUFFIX,nchu.edu.cn,DIRECT\n", "  - DOMAIN-SUFFIX,campus.local,DIRECT\n", "  - DOMAIN-SUFFIX,edu.cn,DIRECT\n", "  - IP-CIDR,10.1.1.1/32,DIRECT,no-resolve\n", "  - IP-CIDR,100.35.0.0/16,DIRECT,no-resolve\n", "  - DOMAIN-SUFFIX,user.example,DIRECT\n"} {
 		if !strings.Contains(rulesText, want) {
 			t.Fatalf("missing indented rule %q in:\n%s", want, rulesText)
 		}
@@ -231,6 +232,7 @@ func TestOpenClashNewlyCreatedFilesRemovedOnRollback(t *testing.T) {
 	fake.install(t)
 
 	c := DefaultConfig()
+	c.Routing["extra_excluded_cidrs"] = []string{"100.35.0.0/16"}
 	c.DNS = M{"enabled": false, "openclash_sync": true, "openclash_dir": customDir}
 	res, err := ApplyDNS(c, runtime)
 	if err != nil {
@@ -263,6 +265,7 @@ func TestOpenClashRejectsMalformedMarkersWithoutMutation(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := DefaultConfig()
+	c.Routing["extra_excluded_cidrs"] = []string{"100.35.0.0/16"}
 	c.DNS = M{"enabled": false, "openclash_sync": true, "openclash_dir": customDir}
 	if _, err := ApplyOpenClash(c, runtime); err == nil {
 		t.Fatal("malformed managed block was accepted")

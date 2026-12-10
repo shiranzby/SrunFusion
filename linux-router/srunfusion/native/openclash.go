@@ -216,12 +216,12 @@ func renderOpenClashFakeFilter(existing string, domains []string, eduFallback bo
 	return cleaned + block, nil
 }
 
-func renderOpenClashDirectRules(existing string, domains []string, campusServer string, eduFallback bool) (string, error) {
+func renderOpenClashDirectRules(existing string, domains []string, campusServer string, eduFallback bool, extraCIDRs ...string) (string, error) {
 	cleaned, _, err := stripManagedBlock(existing)
 	if err != nil {
 		return "", err
 	}
-	candidates := make([]string, 0, len(domains)+2)
+	candidates := make([]string, 0, len(domains)+len(extraCIDRs)+2)
 	for _, domain := range domains {
 		candidates = append(candidates, "DOMAIN-SUFFIX,"+domain+",DIRECT")
 	}
@@ -233,6 +233,11 @@ func renderOpenClashDirectRules(existing string, domains []string, campusServer 
 		candidates = append(candidates, "IP-CIDR,"+ip.To4().String()+"/32,DIRECT,no-resolve")
 	} else if ip != nil {
 		candidates = append(candidates, "IP-CIDR6,"+ip.String()+"/128,DIRECT,no-resolve")
+	}
+	for _, cidr := range extraCIDRs {
+		if parsedIP, network, perr := net.ParseCIDR(strings.TrimSpace(cidr)); perr == nil && parsedIP.To4() != nil {
+			candidates = append(candidates, "IP-CIDR,"+network.String()+",DIRECT,no-resolve")
+		}
 	}
 
 	if strings.TrimSpace(cleaned) == "" {
@@ -489,8 +494,9 @@ func ApplyOpenClash(c *Config, runtime string) (M, error) {
 		return nil, err
 	}
 	if directRules {
+		extraCIDRs, _ := parseExtraExcludedCIDRs(c.Routing)
 		if err := prepareFile(rulesPath, func(existing string) (string, error) {
-			return renderOpenClashDirectRules(existing, domains, campusServer, eduFallback)
+			return renderOpenClashDirectRules(existing, domains, campusServer, eduFallback, extraCIDRs...)
 		}); err != nil {
 			return nil, err
 		}

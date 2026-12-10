@@ -503,6 +503,57 @@ func runPreferencesSave(path string, r io.Reader) error {
 		}
 		routingCfg["wireless_weight"] = ww
 	}
+	if rawExtra, exists := settings["routing_extra_excluded_cidrs"]; exists {
+		var items []string
+		switch v := rawExtra.(type) {
+		case string:
+			items = uniqueWords(v)
+		case []any:
+			for _, item := range v {
+				s, ok := item.(string)
+				if !ok {
+					return errors.New("自定义绕行网段格式无效")
+				}
+				items = append(items, s)
+			}
+		default:
+			return errors.New("自定义绕行网段格式无效")
+		}
+		parsed, err := parseExtraExcludedCIDRs(M{"extra_excluded_cidrs": items})
+		if err != nil {
+			return errors.New("自定义绕行网段格式无效：" + err.Error())
+		}
+		if parsed == nil {
+			parsed = []string{}
+		}
+		routingCfg["extra_excluded_cidrs"] = parsed
+	}
+	if rawMarks, exists := settings["routing_passthrough_marks"]; exists {
+		var items []string
+		switch v := rawMarks.(type) {
+		case string:
+			items = uniqueWords(v)
+		case []any:
+			for _, item := range v {
+				s, ok := item.(string)
+				if !ok {
+					return errors.New("外部代理透传标记格式无效")
+				}
+				items = append(items, s)
+			}
+		default:
+			return errors.New("外部代理透传标记格式无效")
+		}
+		parsed, err := parsePassthroughMarks(M{"passthrough_marks": items})
+		if err != nil {
+			return errors.New("外部代理透传标记格式无效：" + err.Error())
+		}
+		normalized := make([]string, 0, len(parsed))
+		for _, pm := range parsed {
+			normalized = append(normalized, pm.iptablesExpr())
+		}
+		routingCfg["passthrough_marks"] = normalized
+	}
 	if len(routingCfg) > 0 {
 		c.Routing = routingCfg
 	}
@@ -670,6 +721,7 @@ func runPreferencesSave(path string, r io.Reader) error {
 	for _, k := range []string{
 		"dns_enabled", "dns_campus_only", "dns_servers",
 		"dns_campus_enabled", "dns_campus_server", "dns_campus_domains",
+		"dns_hijack_lan_dns",
 		"dns_openclash_sync", "dns_openclash_direct_rules", "dns_openclash_edu_fallback",
 	} {
 		if _, exists := settings[k]; exists {
@@ -788,6 +840,7 @@ func runPreferencesSave(path string, r io.Reader) error {
 			dnsCfg["campus_domains"] = domains
 		}
 		for _, pair := range [][2]string{
+			{"dns_hijack_lan_dns", "hijack_lan_dns"},
 			{"dns_openclash_sync", "openclash_sync"},
 			{"dns_openclash_direct_rules", "openclash_direct_rules"},
 			{"dns_openclash_edu_fallback", "openclash_edu_fallback"},

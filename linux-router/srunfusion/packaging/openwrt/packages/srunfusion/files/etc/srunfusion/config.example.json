@@ -16,7 +16,9 @@
     "enabled": true,
     "policy": "balanced",
     "lan_interface": "br-lan",
-    "lan_network": "192.168.6.0/24"
+    "lan_network": "192.168.6.0/24",
+    "extra_excluded_cidrs": [],
+    "passthrough_marks": []
   },
   "dns": {
     "enabled": true,
@@ -25,6 +27,7 @@
     "campus_enabled": true,
     "campus_server": "10.1.1.1",
     "campus_domains": ["nchu.edu.cn"],
+    "hijack_lan_dns": false,
     "openclash_sync": false,
     "openclash_direct_rules": true,
     "openclash_edu_fallback": false

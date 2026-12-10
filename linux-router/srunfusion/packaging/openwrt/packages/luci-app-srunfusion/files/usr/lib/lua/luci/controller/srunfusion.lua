@@ -1846,6 +1846,12 @@ local function render(message, failed, draft, page, logs, logs_meta, advanced_se
         if preference_draft.routing_wireless_weight and preference_draft.routing_wireless_weight ~= "" then
             routing_settings.wireless_weight = tonumber(preference_draft.routing_wireless_weight) or 1
         end
+        if preference_draft.routing_extra_excluded_cidrs ~= nil then
+            routing_settings.extra_excluded_cidrs_text = tostring(preference_draft.routing_extra_excluded_cidrs or "")
+        end
+        if preference_draft.routing_passthrough_marks ~= nil then
+            routing_settings.passthrough_marks_text = tostring(preference_draft.routing_passthrough_marks or "")
+        end
         if preference_draft.resource_url ~= nil then
             resource_url = preference_draft.resource_url
         end
@@ -1858,6 +1864,14 @@ local function render(message, failed, draft, page, logs, logs_meta, advanced_se
         and connection_policy.wireless_profile or ""
     routing_settings.policy = type(routing_settings.policy) == "string" and routing_settings.policy or "balanced"
     routing_settings.wireless_weight = tonumber(routing_settings.wireless_weight) or 1
+    if routing_settings.extra_excluded_cidrs_text == nil then
+        routing_settings.extra_excluded_cidrs_text = type(routing_settings.extra_excluded_cidrs) == "table"
+            and table.concat(routing_settings.extra_excluded_cidrs, ", ") or ""
+    end
+    if routing_settings.passthrough_marks_text == nil then
+        routing_settings.passthrough_marks_text = type(routing_settings.passthrough_marks) == "table"
+            and table.concat(routing_settings.passthrough_marks, ", ") or ""
+    end
     local ipv6_settings = type(pppoe_config.ipv6) == "table" and pppoe_config.ipv6 or {}
     if type(preference_draft) == "table" and preference_draft.ipv6_mode ~= nil then
         ipv6_settings = {
@@ -1902,6 +1916,7 @@ local function render(message, failed, draft, page, logs, logs_meta, advanced_se
         servers = table.concat(dns_servers_list, ", "),
         campus_server = type(raw_dns.campus_server) == "string" and raw_dns.campus_server ~= "" and raw_dns.campus_server or "10.1.1.1",
         campus_domains = table.concat(dns_domains_list, ", "),
+        hijack_lan_dns = raw_dns.hijack_lan_dns == true,
         openclash_sync = raw_dns.openclash_sync == true,
         openclash_direct_rules = raw_dns.openclash_direct_rules ~= false,
         openclash_edu_fallback = raw_dns.openclash_edu_fallback == true
@@ -1913,6 +1928,7 @@ local function render(message, failed, draft, page, logs, logs_meta, advanced_se
             servers = tostring(preference_draft.dns_servers or ""),
             campus_server = tostring(preference_draft.dns_campus_server or "10.1.1.1"),
             campus_domains = tostring(preference_draft.dns_campus_domains or "nchu.edu.cn"),
+            hijack_lan_dns = preference_draft.dns_hijack_lan_dns == true,
             openclash_sync = preference_draft.dns_openclash_sync == true,
             openclash_direct_rules = preference_draft.dns_openclash_direct_rules == true,
             openclash_edu_fallback = preference_draft.dns_openclash_edu_fallback == true
@@ -2431,12 +2447,19 @@ function save()
             settings.time_bootstrap_protocol = http.formvalue("time_bootstrap_protocol")
                 or existing_time.bootstrap_protocol or "srun3"
         end
+        if http.formvalue("routing_extra_excluded_cidrs") ~= nil then
+            settings.routing_extra_excluded_cidrs = http.formvalue("routing_extra_excluded_cidrs") or ""
+        end
+        if http.formvalue("routing_passthrough_marks") ~= nil then
+            settings.routing_passthrough_marks = http.formvalue("routing_passthrough_marks") or ""
+        end
         if http.formvalue("dns_settings_present") == "1" then
             settings.dns_enabled = http.formvalue("dns_enabled") == "1"
             settings.dns_campus_only = http.formvalue("dns_campus_only") == "1"
             settings.dns_servers = http.formvalue("dns_servers") or ""
             settings.dns_campus_server = http.formvalue("dns_campus_server") or ""
             settings.dns_campus_domains = http.formvalue("dns_campus_domains") or ""
+            settings.dns_hijack_lan_dns = http.formvalue("dns_hijack_lan_dns") == "1"
             settings.dns_openclash_sync = http.formvalue("dns_openclash_sync") == "1"
             settings.dns_openclash_direct_rules = http.formvalue("dns_openclash_direct_rules") == "1"
             settings.dns_openclash_edu_fallback = http.formvalue("dns_openclash_edu_fallback") == "1"

@@ -39,6 +39,8 @@ type Manager struct {
 	lastRoutingSignature             string
 	lastIPv6Apply, lastTimeSync      float64
 	lastDNSAttempt                   float64
+	lastFirewallCheck                float64
+	firewallReloadRequested          bool
 	lastBootstrap                    float64
 	lastResourceCheck                float64
 	lastResourceState                string
@@ -398,17 +400,29 @@ func (m *Manager) reconcile() error {
 	routingBytes, _ := json.Marshal(routingSessions)
 	routingSig := string(routingBytes)
 	dnsPending := len(active) > 0 && (boolean(m.Config.DNS, "enabled", false) || boolean(m.Config.DNS, "openclash_sync", false)) && text(object(m.state["dns"]), "state", "") != "applied" && text(object(m.state["dns"]), "state", "") != "preserved" && Mono()-m.lastDNSAttempt >= 10
-	if routingSig != m.lastRoutingSignature {
+	firewallStale := false
+	if len(active) > 0 && boolean(m.Config.Routing, "enabled", false) && routingSig == m.lastRoutingSignature {
+		if m.firewallReloadRequested || Mono()-m.lastFirewallCheck >= 15 {
+			m.lastFirewallCheck = Mono()
+			m.firewallReloadRequested = false
+			if fw, ok := m.Network.(interface{ FirewallIntact() bool }); ok && !fw.FirewallIntact() {
+				firewallStale = true
+			}
+		}
+	}
+	if routingSig != m.lastRoutingSignature || firewallStale {
 		state, err := m.Network.Apply(routingSessions, boolean(m.Config.Routing, "enabled", false))
 		if err != nil {
 			m.state["routing"] = M{"state": "error", "error": err.Error()}
 			return err
 		}
 		m.state["routing"] = state
+		m.lastFirewallCheck = Mono()
+		m.firewallReloadRequested = false
 		if err = m.setDefault(active); err != nil {
 			return err
 		}
-		if len(active) > 0 {
+		if routingSig != m.lastRoutingSignature && len(active) > 0 {
 			m.lastDNSAttempt = Mono()
 			dns, err := m.applyDNS(m.Config, m.Runtime)
 			if err != nil {
@@ -514,6 +528,9 @@ func (m *Manager) Daemon() (err error) {
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	m.signals = signals
 	defer signal.Stop(signals)
+	fwSignals := make(chan os.Signal, 1)
+	notifyFirewallReconcile(fwSignals)
+	defer signal.Stop(fwSignals)
 	defer func() {
 		stopErr := m.Stop()
 		if err == nil {
@@ -531,6 +548,15 @@ func (m *Manager) Daemon() (err error) {
 		select {
 		case <-signals:
 			m.StopRequested = true
+		case <-fwSignals:
+			if m.TimeReady {
+				m.firewallReloadRequested = true
+				if err2 := m.reconcile(); err2 != nil {
+					m.state["state"] = "degraded"
+					m.state["last_error"] = err2.Error()
+				}
+				_, _ = m.publish()
+			}
 		case <-ticker.C:
 			var tickErr error
 			if !m.TimeReady {

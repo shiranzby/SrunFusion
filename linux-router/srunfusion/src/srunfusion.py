@@ -37,6 +37,31 @@ def output(value):
     print(json.dumps(value, ensure_ascii=False), flush=True)
 
 
+def reconcile_firewall_signal(runtime_dir=RUNTIME, proc_root='/proc', killer=None):
+    status = read_json(os.path.join(runtime_dir, 'status.json'), {})
+    pid = status.get('pid') if isinstance(status, dict) else None
+    if not isinstance(pid, int) or pid <= 1:
+        return {'state': 'not_running'}
+    try:
+        with open(os.path.join(proc_root, str(pid), 'cmdline'), 'rb') as stream:
+            cmdline = stream.read().decode('utf-8', 'replace').replace('\0', ' ').lower()
+    except OSError:
+        return {'state': 'not_running', 'pid': pid}
+    if 'srunfusion' not in cmdline:
+        return {'state': 'not_running', 'pid': pid}
+    sig = getattr(signal, 'SIGUSR1', None)
+    if sig is None and killer is None:
+        return {'state': 'error', 'pid': pid, 'error': 'SIGUSR1 unavailable'}
+    try:
+        if killer is not None:
+            killer(pid, sig)
+        else:
+            os.kill(pid, sig)
+    except OSError as error:
+        return {'state': 'error', 'pid': pid, 'error': str(error)}
+    return {'state': 'signaled', 'pid': pid}
+
+
 def command(args, timeout=7):
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
 
@@ -108,6 +133,8 @@ class Manager:
         self.last_routing_signature = None
         self.last_ipv6_signature = None
         self.last_ipv6_apply = 0
+        self.last_firewall_check = 0.0
+        self.firewall_reload_requested = False
         self.last_resource_check = -60.0
         self.last_resource_state = None
         self.route_owner = read_json(runtime_dir + '/default-route.json')
@@ -296,10 +323,19 @@ class Manager:
             (row['id'], row['ipv4'], row.get('interface'), row.get('peer'), row.get('weight'))
             for row in routing_sessions
         )
-        if routing_sig != self.last_routing_signature:
+        firewall_stale = False
+        if active and self.config.get('routing', {}).get('enabled') and routing_sig == self.last_routing_signature:
+            if self.firewall_reload_requested or time.monotonic() - self.last_firewall_check >= 15:
+                self.last_firewall_check = time.monotonic()
+                self.firewall_reload_requested = False
+                if hasattr(self.routing, 'firewall_intact') and not self.routing.firewall_intact():
+                    firewall_stale = True
+        if routing_sig != self.last_routing_signature or firewall_stale:
             self.state['routing'] = self.routing.apply(routing_sessions)
+            self.last_firewall_check = time.monotonic()
+            self.firewall_reload_requested = False
             self._set_default(active)
-            if active:
+            if routing_sig != self.last_routing_signature and active:
                 self.state['dns'] = self.dns.apply()
             self.last_signature = signature
             self.last_routing_signature = routing_sig
@@ -333,8 +369,12 @@ class Manager:
     def daemon(self):
         def stop(_signal, _frame):
             self.stop_requested = True
+        def reload_fw(_signal, _frame):
+            self.firewall_reload_requested = True
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
+        if hasattr(signal, 'SIGUSR1'):
+            signal.signal(signal.SIGUSR1, reload_fw)
         try:
             try:
                 self.start()
@@ -861,6 +901,30 @@ def main(argv=None):
             if not 1 <= ww <= 256:
                 raise ValueError('无线链路权重须在 1 到 256 之间')
             routing_cfg['wireless_weight'] = ww
+        if 'routing_extra_excluded_cidrs' in settings:
+            raw_cidrs = settings['routing_extra_excluded_cidrs']
+            if isinstance(raw_cidrs, str):
+                cidr_items = [item.strip() for item in raw_cidrs.replace(',', ' ').split() if item.strip()]
+            elif isinstance(raw_cidrs, list) and all(isinstance(item, str) for item in raw_cidrs):
+                cidr_items = [item.strip() for item in raw_cidrs if item.strip()]
+            else:
+                raise ValueError('自定义绕行网段格式无效')
+            try:
+                routing_cfg['extra_excluded_cidrs'] = list(RoutingManager._parse_extra_excluded(cidr_items))
+            except RoutingError as error:
+                raise ValueError('自定义绕行网段格式无效：' + str(error)) from None
+        if 'routing_passthrough_marks' in settings:
+            raw_marks = settings['routing_passthrough_marks']
+            if isinstance(raw_marks, str):
+                mark_items = [item.strip() for item in raw_marks.replace(',', ' ').split() if item.strip()]
+            elif isinstance(raw_marks, list) and all(isinstance(item, str) for item in raw_marks):
+                mark_items = [item.strip() for item in raw_marks if item.strip()]
+            else:
+                raise ValueError('外部代理透传标记格式无效')
+            try:
+                routing_cfg['passthrough_marks'] = list(RoutingManager._parse_passthrough_marks(mark_items))
+            except RoutingError as error:
+                raise ValueError('外部代理透传标记格式无效：' + str(error)) from None
         if routing_cfg:
             config['routing'] = routing_cfg
         if 'resource_url' in settings:
@@ -926,6 +990,7 @@ def main(argv=None):
         time_settings.setdefault('refresh_seconds', 1800)
         dns_keys = ('dns_enabled', 'dns_campus_only', 'dns_servers',
                     'dns_campus_enabled', 'dns_campus_server', 'dns_campus_domains',
+                    'dns_hijack_lan_dns',
                     'dns_openclash_sync', 'dns_openclash_direct_rules', 'dns_openclash_edu_fallback')
         if any(key in settings for key in dns_keys):
             dns_cfg = dict(config.get('dns') or {})
@@ -985,6 +1050,7 @@ def main(argv=None):
                     raise ValueError('校内域名格式无效')
                 dns_cfg['campus_domains'] = domain_list
             for setting_key, dns_key in (
+                    ('dns_hijack_lan_dns', 'hijack_lan_dns'),
                     ('dns_openclash_sync', 'openclash_sync'),
                     ('dns_openclash_direct_rules', 'openclash_direct_rules'),
                     ('dns_openclash_edu_fallback', 'openclash_edu_fallback')):
@@ -1009,6 +1075,9 @@ def main(argv=None):
     if action == 'pd-callback':
         record_pd_event(args[1:])
         return 0
+    if action == 'reconcile-firewall':
+        output(reconcile_firewall_signal(RUNTIME))
+        return 0
     if action == 'service-recover':
         if len(args) != 3:
             raise ValueError('恢复参数无效')
@@ -1017,7 +1086,7 @@ def main(argv=None):
     if action in ('help', '-h', '--help'):
         print('SrunFusion v1.0.3 单文件版\n无参数进入交互菜单。\n'
               'menu | config | monitor | logs | install | uninstall | connect | stop | restart | '
-              'daemon | status | time | rollback | devices | ipv6-plan [--config 路径]\n'
+              'daemon | reconcile-firewall | status | time | rollback | devices | ipv6-plan [--config 路径]\n'
               'wifi-config | wifi-daemon [--config 无线配置路径] | wifi-status | wifi-channels\n'
               'wifi-credential-save | pppoe-account-save | preferences-save')
         return 0

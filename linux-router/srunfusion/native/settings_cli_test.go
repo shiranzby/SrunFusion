@@ -143,16 +143,19 @@ func TestSettingsCLIWorkflowsMatchPython(t *testing.T) {
 		t.Fatalf("failed resolving pppoe credential reference: %+v (%v)", resolved, err)
 	}
 
-	// 5. preferences-save: campus_only DNS coexistence settings and invalid IP rejection.
+	// 5. preferences-save: campus_only DNS coexistence settings, Phase 1 routing guards, and validation.
 	dnsPref, _ := json.Marshal(M{
-		"dns_enabled":                true,
-		"dns_campus_only":            true,
-		"dns_servers":                "",
-		"dns_campus_server":          "10.1.1.1",
-		"dns_campus_domains":         "nchu.edu.cn, campus.local",
-		"dns_openclash_sync":         true,
-		"dns_openclash_direct_rules": false,
-		"dns_openclash_edu_fallback": true,
+		"routing_extra_excluded_cidrs": "100.35.0.0/16, 10.88.88.0/24",
+		"routing_passthrough_marks":    "0x162/0xffff",
+		"dns_enabled":                  true,
+		"dns_campus_only":              true,
+		"dns_servers":                  "",
+		"dns_campus_server":            "10.1.1.1",
+		"dns_campus_domains":           "nchu.edu.cn, campus.local",
+		"dns_hijack_lan_dns":           true,
+		"dns_openclash_sync":           true,
+		"dns_openclash_direct_rules":   false,
+		"dns_openclash_edu_fallback":   true,
 	})
 	if err := runPreferencesSave(pppoePath, bytes.NewReader(dnsPref)); err != nil {
 		t.Fatal(err)
@@ -161,8 +164,18 @@ func TestSettingsCLIWorkflowsMatchPython(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !boolean(cfg3.DNS, "campus_only", false) || !boolean(cfg3.DNS, "campus_enabled", false) || !boolean(cfg3.DNS, "openclash_sync", false) || boolean(cfg3.DNS, "openclash_direct_rules", true) || !boolean(cfg3.DNS, "openclash_edu_fallback", false) {
+	if !boolean(cfg3.DNS, "campus_only", false) || !boolean(cfg3.DNS, "campus_enabled", false) || !boolean(cfg3.DNS, "hijack_lan_dns", false) || !boolean(cfg3.DNS, "openclash_sync", false) || boolean(cfg3.DNS, "openclash_direct_rules", true) || !boolean(cfg3.DNS, "openclash_edu_fallback", false) {
 		t.Fatalf("dns coexistence flags not persisted: %+v", cfg3.DNS)
+	}
+	if got := stringList(cfg3.Routing["extra_excluded_cidrs"]); len(got) != 2 || got[0] != "100.35.0.0/16" {
+		t.Fatalf("routing extra_excluded_cidrs mismatch: %+v", cfg3.Routing)
+	}
+	if got := stringList(cfg3.Routing["passthrough_marks"]); len(got) != 1 || got[0] != "0x162/0xffff" {
+		t.Fatalf("routing passthrough_marks mismatch: %+v", cfg3.Routing)
+	}
+	badMark, _ := json.Marshal(M{"routing_passthrough_marks": "0x10000/0xff0000"})
+	if err := runPreferencesSave(pppoePath, bytes.NewReader(badMark)); err == nil {
+		t.Fatal("accepted overlapping passthrough mark in preferences-save")
 	}
 	if got := stringList(cfg3.DNS["campus_domains"]); len(got) != 2 || got[1] != "campus.local" {
 		t.Fatalf("dns campus_domains mismatch: %+v", cfg3.DNS)

@@ -45,9 +45,30 @@ func (o *resourceOwner) has(del []string) bool {
 	}
 	return false
 }
+func resourcePresentInKernel(del []string) bool {
+	if len(del) > 0 && (del[0] == "iptables" || del[0] == "ip6tables") {
+		if j := indexOf(del, "-X"); j >= 0 {
+			probe := append([]string{}, del...)
+			probe[j] = "-S"
+			_, err := Run(probe...)
+			return err == nil
+		}
+		if j := indexOf(del, "-D"); j >= 0 {
+			probe := append([]string{}, del...)
+			probe[j] = "-C"
+			_, err := Run(probe...)
+			return err == nil
+		}
+	}
+	return true
+}
 func (o *resourceOwner) own(group string, add, del []string) error {
 	if o.has(del) {
-		return nil
+		if resourcePresentInKernel(del) {
+			return nil
+		}
+		_, err := Run(add...)
+		return err
 	}
 	if _, err := Run(add...); err != nil {
 		return err
@@ -117,7 +138,7 @@ func (o *resourceOwner) remove(group string) error {
 				absent = true
 				if err == nil {
 					for _, line := range strings.Split(raw, "\n") {
-						if regexp.MustCompile(`# handle `+regexp.QuoteMeta(r.Delete[7])+`(?:\s|$)`).MatchString(line) && strings.Contains(line, `"srun-native:`+r.Group+":") {
+						if regexp.MustCompile(`# handle `+regexp.QuoteMeta(r.Delete[7])+`(?:\s|$)`).MatchString(line) && strings.Contains(line, `"srunfusion:`+r.Group+":") {
 							absent = false
 						}
 					}
@@ -323,10 +344,98 @@ func validPolicy(p string) bool {
 var campusNATNetworks = []string{"10.1.1.1/32", "10.1.87.0/24", "10.1.88.0/24", "10.1.89.0/24"}
 var excludedIPv4 = []string{"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "198.18.0.0/15", "224.0.0.0/4", "240.0.0.0/4"}
 
+type passthroughMark struct {
+	Value uint32
+	Mask  uint32
+}
+
+func (p passthroughMark) iptablesExpr() string {
+	return fmt.Sprintf("0x%x/0x%x", p.Value, p.Mask)
+}
+
+func (p passthroughMark) nftExpr() string {
+	return fmt.Sprintf("meta mark & 0x%x == 0x%x", p.Mask, p.Value)
+}
+
+func parseExtraExcludedCIDRs(routing M) ([]string, error) {
+	raw, exists := routing["extra_excluded_cidrs"]
+	if !exists || raw == nil {
+		return nil, nil
+	}
+	items := stringList(raw)
+	result := []string{}
+	seen := map[string]bool{}
+	for _, item := range items {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		ip, network, err := net.ParseCIDR(item)
+		if err != nil || ip.To4() == nil {
+			return nil, fmt.Errorf("invalid routing.extra_excluded_cidrs entry %q", item)
+		}
+		cidr := network.String()
+		if !seen[cidr] {
+			seen[cidr] = true
+			result = append(result, cidr)
+		}
+	}
+	return result, nil
+}
+
+func parsePassthroughMarks(routing M) ([]passthroughMark, error) {
+	raw, exists := routing["passthrough_marks"]
+	if !exists || raw == nil {
+		return nil, nil
+	}
+	items := stringList(raw)
+	result := []passthroughMark{}
+	seen := map[string]bool{}
+	for _, item := range items {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		parts := strings.Split(item, "/")
+		if len(parts) != 2 {
+			return nil, fmt.Errorf("invalid routing.passthrough_marks entry %q: require value/mask (e.g. 0x162/0xffff)", item)
+		}
+		val, err1 := strconv.ParseUint(strings.TrimSpace(parts[0]), 0, 32)
+		mask, err2 := strconv.ParseUint(strings.TrimSpace(parts[1]), 0, 32)
+		if err1 != nil || err2 != nil || mask == 0 {
+			return nil, fmt.Errorf("invalid routing.passthrough_marks entry %q", item)
+		}
+		if mask&0x00ff0000 != 0 {
+			return nil, fmt.Errorf("routing.passthrough_marks entry %q overlaps srunfusion reserved mark mask 0x00ff0000", item)
+		}
+		pm := passthroughMark{Value: uint32(val & mask), Mask: uint32(mask)}
+		key := pm.iptablesExpr()
+		if !seen[key] {
+			seen[key] = true
+			result = append(result, pm)
+		}
+	}
+	return result, nil
+}
+
 func iptablesClassifier(sessions []Session, policy, network string) string {
+	return iptablesClassifierWithOptions(sessions, policy, network, nil, nil)
+}
+
+func iptablesClassifierWithOptions(sessions []Session, policy, network string, extraExcluded []string, passthrough []passthroughMark) string {
 	lines := []string{"*mangle", "-F SF_MARK"}
-	for _, subnet := range append([]string{network}, excludedIPv4...) {
+	allExcluded := append([]string{network}, excludedIPv4...)
+	allExcluded = append(allExcluded, extraExcluded...)
+	seenCIDR := map[string]bool{}
+	for _, subnet := range allExcluded {
+		if seenCIDR[subnet] {
+			continue
+		}
+		seenCIDR[subnet] = true
 		lines = append(lines, "-A SF_MARK -d "+subnet+" -j RETURN")
+	}
+	for _, pm := range passthrough {
+		lines = append(lines, "-A SF_MARK -m mark --mark "+pm.iptablesExpr()+" -j RETURN")
 	}
 	lines = append(lines, "-A SF_MARK -j CONNMARK --restore-mark --nfmask "+nativeMarkMask+" --ctmask "+nativeMarkMask)
 	for _, s := range sessions {
@@ -368,7 +477,27 @@ func iptablesClassifier(sessions []Session, policy, network string) string {
 	}
 	return strings.Join(append(lines, "COMMIT", ""), "\n")
 }
-func (n *NetworkManager) iptables(sessions []Session, policy, lan, subnet string) error {
+func iptablesDNSHijack(subnet, campusServer string, passthrough []passthroughMark) string {
+	lines := []string{"*nat", "-F SF_DNS", "-A SF_DNS -d " + subnet + " -j RETURN"}
+	if ip := net.ParseIP(strings.TrimSpace(campusServer)); ip != nil && ip.To4() != nil {
+		lines = append(lines, "-A SF_DNS -d "+ip.To4().String()+"/32 -j RETURN")
+	}
+	lines = append(lines,
+		"-A SF_DNS -d 127.0.0.0/8 -j RETURN",
+		"-A SF_DNS -d 198.18.0.0/15 -j RETURN",
+	)
+	for _, pm := range passthrough {
+		lines = append(lines, "-A SF_DNS -m mark --mark "+pm.iptablesExpr()+" -j RETURN")
+	}
+	lines = append(lines,
+		"-A SF_DNS -p udp --dport 53 -j REDIRECT --to-ports 53",
+		"-A SF_DNS -p tcp --dport 53 -j REDIRECT --to-ports 53",
+		"COMMIT", "",
+	)
+	return strings.Join(lines, "\n")
+}
+
+func (n *NetworkManager) iptables(sessions []Session, policy, lan, subnet string, extraExcluded []string, passthrough []passthroughMark) error {
 	for _, v := range [][2]string{{"mangle", "SF_MARK"}, {"nat", "SF_NAT"}} {
 		del := []string{"iptables", "-w", "-t", v[0], "-X", v[1]}
 		if !n.Owner.has(del) {
@@ -402,7 +531,7 @@ func (n *NetworkManager) iptables(sessions []Session, policy, lan, subnet string
 	if _, e := RunInput(strings.Join(append(nat, "COMMIT", ""), "\n"), "iptables-restore", "--noflush"); e != nil {
 		return e
 	}
-	if _, e := RunInput(iptablesClassifier(sessions, policy, subnet), "iptables-restore", "--noflush"); e != nil {
+	if _, e := RunInput(iptablesClassifierWithOptions(sessions, policy, subnet, extraExcluded, passthrough), "iptables-restore", "--noflush"); e != nil {
 		return e
 	}
 	for _, v := range []struct {
@@ -412,6 +541,31 @@ func (n *NetworkManager) iptables(sessions []Session, policy, lan, subnet string
 		a := append([]string{"iptables", "-w", "-t", v.table, "-A", v.chain}, v.args...)
 		d := append([]string{"iptables", "-w", "-t", v.table, "-D", v.chain}, v.args...)
 		if e := n.Owner.own("firewall", a, d); e != nil {
+			return e
+		}
+	}
+	if boolean(n.Config.DNS, "hijack_lan_dns", false) {
+		delChain := []string{"iptables", "-w", "-t", "nat", "-X", "SF_DNS"}
+		if !n.Owner.has(delChain) {
+			if _, e := Run("iptables", "-w", "-t", "nat", "-S", "SF_DNS"); e == nil {
+				return errors.New("native DNS hijack chain exists without ownership")
+			}
+		}
+		if e := n.Owner.own("dns_hijack", []string{"iptables", "-w", "-t", "nat", "-N", "SF_DNS"}, delChain); e != nil {
+			return e
+		}
+		campusServer := text(n.Config.DNS, "campus_server", "10.1.1.1")
+		if _, e := RunInput(iptablesDNSHijack(subnet, campusServer, passthrough), "iptables-restore", "--noflush"); e != nil {
+			return e
+		}
+		jumpArgs := []string{"-i", lan, "-s", subnet, "-m", "comment", "--comment", "srunfusion:owned", "-j", "SF_DNS"}
+		addJump := append([]string{"iptables", "-w", "-t", "nat", "-A", "PREROUTING"}, jumpArgs...)
+		delJump := append([]string{"iptables", "-w", "-t", "nat", "-D", "PREROUTING"}, jumpArgs...)
+		if e := n.Owner.own("dns_hijack", addJump, delJump); e != nil {
+			return e
+		}
+	} else {
+		if e := n.Owner.remove("dns_hijack"); e != nil {
 			return e
 		}
 	}
@@ -436,6 +590,10 @@ func (n *NetworkManager) iptables(sessions []Session, policy, lan, subnet string
 	return nil
 }
 func nftClassifier(sessions []Session, policy, lan, subnet string) string {
+	return nftClassifierWithOptions(sessions, policy, lan, subnet, nil, nil)
+}
+
+func nftClassifierWithOptions(sessions []Session, policy, lan, subnet string, extraExcluded []string, passthrough []passthroughMark) string {
 	var b strings.Builder
 	selected := sessions
 	if policy == "primary" && len(selected) > 1 {
@@ -448,8 +606,18 @@ func nftClassifier(sessions []Session, policy, lan, subnet string) string {
 		fmt.Fprintf(&b, "add rule inet srunfusion mark_%d ct mark set ct mark & 0xff00ffff | %s\n", i, mark)
 	}
 	b.WriteString("add chain inet srunfusion classify\n")
-	for _, cidr := range append([]string{subnet}, excludedIPv4...) {
+	allExcluded := append([]string{subnet}, excludedIPv4...)
+	allExcluded = append(allExcluded, extraExcluded...)
+	seenCIDR := map[string]bool{}
+	for _, cidr := range allExcluded {
+		if seenCIDR[cidr] {
+			continue
+		}
+		seenCIDR[cidr] = true
 		fmt.Fprintf(&b, "add rule inet srunfusion classify ip daddr %s return\n", cidr)
+	}
+	for _, pm := range passthrough {
+		fmt.Fprintf(&b, "add rule inet srunfusion classify %s return\n", pm.nftExpr())
 	}
 	for _, s := range sessions {
 		mark := markFor(s)
@@ -493,7 +661,7 @@ func nftClassifier(sessions []Session, policy, lan, subnet string) string {
 	fmt.Fprintf(&b, "add chain inet srunfusion prerouting { type filter hook prerouting priority mangle; policy accept; }\nadd rule inet srunfusion prerouting iifname %q ip saddr %s jump classify\n", lan, subnet)
 	return b.String()
 }
-func (n *NetworkManager) nft(sessions []Session, policy, lan, subnet string) error {
+func (n *NetworkManager) nft(sessions []Session, policy, lan, subnet string, extraExcluded []string, passthrough []passthroughMark) error {
 	del := []string{"nft", "delete", "table", "inet", "srunfusion"}
 	owned := n.Owner.has(del)
 	if !owned {
@@ -505,8 +673,23 @@ func (n *NetworkManager) nft(sessions []Session, policy, lan, subnet string) err
 	if owned {
 		script = "add table inet srunfusion\ndelete table inet srunfusion\n"
 	}
-	script += "add table inet srunfusion\n" + nftClassifier(sessions, policy, lan, subnet)
+	script += "add table inet srunfusion\n" + nftClassifierWithOptions(sessions, policy, lan, subnet, extraExcluded, passthrough)
 	script += "add chain inet srunfusion postrouting { type nat hook postrouting priority srcnat; policy accept; }\nadd chain inet srunfusion mss { type filter hook forward priority mangle; policy accept; }\n"
+	if boolean(n.Config.DNS, "hijack_lan_dns", false) {
+		script += "add chain inet srunfusion dns_hijack { type nat hook prerouting priority dstnat + 5; policy accept; }\n"
+		script += fmt.Sprintf("add rule inet srunfusion dns_hijack iifname != %q return\n", lan)
+		script += fmt.Sprintf("add rule inet srunfusion dns_hijack ip saddr != %s return\n", subnet)
+		script += fmt.Sprintf("add rule inet srunfusion dns_hijack ip daddr %s return\n", subnet)
+		if ip := net.ParseIP(strings.TrimSpace(text(n.Config.DNS, "campus_server", "10.1.1.1"))); ip != nil && ip.To4() != nil {
+			script += fmt.Sprintf("add rule inet srunfusion dns_hijack ip daddr %s/32 return\n", ip.To4().String())
+		}
+		script += "add rule inet srunfusion dns_hijack ip daddr 127.0.0.0/8 return\n"
+		script += "add rule inet srunfusion dns_hijack ip daddr 198.18.0.0/15 return\n"
+		for _, pm := range passthrough {
+			script += fmt.Sprintf("add rule inet srunfusion dns_hijack %s return\n", pm.nftExpr())
+		}
+		script += "add rule inet srunfusion dns_hijack meta l4proto { udp, tcp } th dport 53 redirect to :53\n"
+	}
 	for _, s := range sessions {
 		script += fmt.Sprintf("add rule inet srunfusion postrouting ip saddr %s oifname %q meta mark & 0x00ff0000 == %s masquerade\n", subnet, s.Interface, markFor(s))
 		for _, cidr := range campusNATNetworks {
@@ -596,6 +779,14 @@ func (n *NetworkManager) Apply(rows []Session, full bool) (M, error) {
 	if _, _, e := net.ParseCIDR(subnet); e != nil {
 		return nil, e
 	}
+	extraExcluded, e := parseExtraExcludedCIDRs(n.Config.Routing)
+	if e != nil {
+		return nil, e
+	}
+	passthrough, e := parsePassthroughMarks(n.Config.Routing)
+	if e != nil {
+		return nil, e
+	}
 	sessions, e := activeSessions(rows)
 	if e != nil {
 		return nil, e
@@ -652,12 +843,15 @@ func (n *NetworkManager) Apply(rows []Session, full bool) (M, error) {
 	}
 	if full {
 		if backend == "nft" {
-			e = n.nft(sessions, policy, lan, subnet)
+			e = n.nft(sessions, policy, lan, subnet, extraExcluded, passthrough)
 		} else {
-			e = n.iptables(sessions, policy, lan, subnet)
+			e = n.iptables(sessions, policy, lan, subnet, extraExcluded, passthrough)
 		}
 	} else {
 		e = n.Owner.remove("firewall")
+		if e == nil {
+			e = n.Owner.remove("dns_hijack")
+		}
 	}
 	if e != nil {
 		return nil, e
@@ -695,6 +889,81 @@ func (n *NetworkManager) Apply(rows []Session, full bool) (M, error) {
 	}
 	return M{"state": "applied", "active": ids, "load_balance": full, "policy": policy, "backend": backend}, nil
 }
+func (n *NetworkManager) FirewallIntact() bool {
+	hasFirewall := false
+	for _, r := range n.Owner.Log.Resources {
+		if r.Group == "firewall" || r.Group == "dns_hijack" || strings.HasPrefix(r.Group, "forward:") || strings.HasPrefix(r.Group, "mss:") {
+			hasFirewall = true
+			break
+		}
+	}
+	if !hasFirewall {
+		return true
+	}
+	if n.Owner.Log.Backend == "nft" {
+		if _, err := Run("nft", "list", "table", "inet", "srunfusion"); err != nil {
+			return false
+		}
+		var forwardRaw string
+		forwardLoaded := false
+		for _, r := range n.Owner.Log.Resources {
+			if len(r.Delete) >= 8 && r.Delete[0] == "nft" && r.Delete[2] == "rule" && r.Delete[4] == "fw4" && r.Delete[5] == "forward" {
+				if !forwardLoaded {
+					raw, err := Run("nft", "-a", "list", "chain", "inet", "fw4", "forward")
+					if err != nil {
+						return false
+					}
+					forwardRaw = raw
+					forwardLoaded = true
+				}
+				if !strings.Contains(forwardRaw, `"srunfusion:`+r.Group+":") {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	for _, r := range n.Owner.Log.Resources {
+		if len(r.Delete) > 0 && (r.Delete[0] == "iptables" || r.Delete[0] == "ip6tables") {
+			if !resourcePresentInKernel(r.Delete) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+var (
+	firewallProcRoot = "/proc"
+	signalFirewallFn = signalFirewallReconcile
+)
+
+// ReconcileFirewallSignal wakes a live SrunFusion daemon via SIGUSR1 so it
+// restores any firewall rules wiped by an external firewall reload without
+// touching PPPoE sessions or other plugins' chains.
+func ReconcileFirewallSignal(runtime string) M {
+	var status M
+	if err := ReadJSON(filepath.Join(runtime, "status.json"), &status); err != nil {
+		return M{"state": "not_running"}
+	}
+	pid := int(number(status, "pid", 0))
+	if pid <= 1 {
+		return M{"state": "not_running"}
+	}
+	cmdlineBytes, err := os.ReadFile(filepath.Join(firewallProcRoot, strconv.Itoa(pid), "cmdline"))
+	if err != nil {
+		return M{"state": "not_running", "pid": pid}
+	}
+	cmdline := strings.ToLower(strings.ReplaceAll(string(cmdlineBytes), "\x00", " "))
+	if !strings.Contains(cmdline, "srunfusion") {
+		return M{"state": "not_running", "pid": pid}
+	}
+	if err := signalFirewallFn(pid); err != nil {
+		return M{"state": "error", "pid": pid, "error": err.Error()}
+	}
+	return M{"state": "signaled", "pid": pid}
+}
+
 func (n *NetworkManager) Cleanup() error {
 	if e := n.Owner.remove(""); e != nil {
 		return e

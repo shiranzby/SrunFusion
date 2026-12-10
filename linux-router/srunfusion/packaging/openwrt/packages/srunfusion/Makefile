@@ -36,6 +36,7 @@ define Package/srunfusion/install
 	$(INSTALL_BIN) ./files/etc/udhcpc.user.d/95-srunfusion-lease $(1)/etc/udhcpc.user.d/
 	$(INSTALL_DATA) ./files/lib/upgrade/keep.d/srunfusion $(1)/lib/upgrade/keep.d/srunfusion
 	$(INSTALL_BIN) ./files/usr/share/srunfusion/*.sh $(1)/usr/share/srunfusion/
+	$(INSTALL_BIN) ./files/usr/share/srunfusion/firewall.include $(1)/usr/share/srunfusion/
 	$(INSTALL_BIN) ./files/usr/share/srunfusion/init.d/* $(1)/usr/share/srunfusion/init.d/
 endef
 

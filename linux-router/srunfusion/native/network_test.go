@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 )
@@ -238,7 +239,7 @@ func TestNativeNFTClampsBothTCPDirections(t *testing.T) {
 	k := newNativeKernel(t)
 	c := DefaultConfig()
 	n := NewNetworkManager(c, t.TempDir())
-	if e := n.nft(netSessions(), "balanced", "br-lan", "192.168.6.0/24"); e != nil {
+	if e := n.nft(netSessions(), "balanced", "br-lan", "192.168.6.0/24", nil, nil); e != nil {
 		t.Fatal(e)
 	}
 	body := strings.Join(k.Inputs, "\n")
@@ -253,7 +254,7 @@ func TestNativeCampusNATMasqueradeAppliedToIPTablesAndNFT(t *testing.T) {
 	k := newNativeKernel(t)
 	c := DefaultConfig()
 	n := NewNetworkManager(c, t.TempDir())
-	if e := n.nft(netSessions(), "balanced", "br-lan", "192.168.6.0/24"); e != nil {
+	if e := n.nft(netSessions(), "balanced", "br-lan", "192.168.6.0/24", nil, nil); e != nil {
 		t.Fatal(e)
 	}
 	nftBody := strings.Join(k.Inputs, "\n")
@@ -263,7 +264,7 @@ func TestNativeCampusNATMasqueradeAppliedToIPTablesAndNFT(t *testing.T) {
 
 	k2 := newNativeKernel(t)
 	n2 := NewNetworkManager(c, t.TempDir())
-	if e := n2.iptables(netSessions(), "balanced", "br-lan", "192.168.6.0/24"); e != nil {
+	if e := n2.iptables(netSessions(), "balanced", "br-lan", "192.168.6.0/24", nil, nil); e != nil {
 		t.Fatal(e)
 	}
 	iptBody := strings.Join(k2.Inputs, "\n")
@@ -315,5 +316,209 @@ func TestNativeFwmarkPreflightDiagnosticsAndOpenClashMaskCoexistence(t *testing.
 	k2.Rules = "32765: from all fwmark 0x162/0xffff lookup 354\n"
 	if _, err := NewNetworkManager(c, t.TempDir()).Apply(netSessions(), true); err != nil {
 		t.Fatalf("rejected non-overlapping /0xffff OpenClash fwmark rule: %v", err)
+	}
+}
+
+func TestNativeFirewallSelfHealAfterExternalFlush(t *testing.T) {
+	k := newNativeKernel(t)
+	installedRules := map[string]bool{}
+	baseRun := RunCommand
+	RunCommand = func(args []string, input string) (string, error) {
+		if len(args) > 0 && args[0] == "iptables" {
+			if at := indexOf(args, "-A"); at >= 0 {
+				ruleKey := args[3] + ":" + strings.Join(args[at+1:], " ")
+				installedRules[ruleKey] = true
+			} else if at := indexOf(args, "-I"); at >= 0 {
+				// -I FORWARD 1 <args...> -> normalize to match -C/-D FORWARD <args...>
+				rest := append([]string{args[at+1]}, args[at+3:]...)
+				ruleKey := args[3] + ":" + strings.Join(rest, " ")
+				installedRules[ruleKey] = true
+			} else if at := indexOf(args, "-D"); at >= 0 {
+				ruleKey := args[3] + ":" + strings.Join(args[at+1:], " ")
+				delete(installedRules, ruleKey)
+			} else if at := indexOf(args, "-C"); at >= 0 {
+				ruleKey := args[3] + ":" + strings.Join(args[at+1:], " ")
+				if !installedRules[ruleKey] {
+					return "iptables: Bad rule (does a matching rule exist in that chain?).", errors.New("missing")
+				}
+				return "", nil
+			}
+		}
+		return baseRun(args, input)
+	}
+
+	c := DefaultConfig()
+	c.Routing = M{"enabled": true, "backend": "iptables"}
+	c.DNS["hijack_lan_dns"] = true
+	n := NewNetworkManager(c, t.TempDir())
+	if _, err := n.Apply(netSessions(), true); err != nil {
+		t.Fatal(err)
+	}
+	if !n.FirewallIntact() {
+		t.Fatal("expected FirewallIntact=true right after Apply")
+	}
+	journalBefore := len(n.Owner.Log.Resources)
+
+	// Simulate /etc/init.d/firewall restart wiping all iptables chains & rules.
+	k.Chains = map[string]bool{}
+	installedRules = map[string]bool{}
+	if n.FirewallIntact() {
+		t.Fatal("expected FirewallIntact=false after external firewall flush")
+	}
+
+	if _, err := n.Apply(netSessions(), true); err != nil {
+		t.Fatal(err)
+	}
+	if !n.FirewallIntact() {
+		t.Fatal("expected FirewallIntact=true after self-heal Apply")
+	}
+	for _, chain := range []string{"SF_MARK", "SF_NAT", "SF_DNS"} {
+		if !k.Chains[chain] {
+			t.Fatalf("chain %s was not restored after external flush", chain)
+		}
+	}
+	if len(n.Owner.Log.Resources) != journalBefore {
+		t.Fatalf("self-heal duplicated journal entries: before=%d after=%d", journalBefore, len(n.Owner.Log.Resources))
+	}
+}
+
+func TestNativeFW4ForwardCleanupUsesSrunfusionComment(t *testing.T) {
+	newNativeKernel(t)
+	o := newResourceOwner(t.TempDir() + "/owner.json")
+	o.Log.Resources = []ownedResource{
+		{Group: "forward:a:0", Delete: []string{"nft", "delete", "rule", "inet", "fw4", "forward", "handle", "7"}},
+	}
+	deleted := false
+	RunCommand = func(args []string, input string) (string, error) {
+		key := strings.Join(args, " ")
+		if key == "nft -a list chain inet fw4 forward" {
+			return "table inet fw4 {\n\tchain forward {\n\t\tiifname \"br-lan\" oifname \"ppp10\" accept comment \"srunfusion:forward:a:0:abcdef0123456789\" # handle 7\n\t}\n}\n", nil
+		}
+		if key == "nft delete rule inet fw4 forward handle 7" {
+			deleted = true
+			return "", nil
+		}
+		return "", nil
+	}
+	if err := o.remove("forward:a"); err != nil {
+		t.Fatal(err)
+	}
+	if !deleted {
+		t.Fatal("fw4 forward rule with srunfusion comment was not deleted")
+	}
+}
+
+func TestNativeExtraExcludedCIDRsPassthroughMarksAndHijackLANDNS(t *testing.T) {
+	k := newNativeKernel(t)
+	c := DefaultConfig()
+	c.Routing = M{
+		"enabled":              true,
+		"backend":              "iptables",
+		"extra_excluded_cidrs": []string{"100.35.0.0/16"},
+		"passthrough_marks":    []string{"0x162/0xffff"},
+	}
+	c.DNS["hijack_lan_dns"] = true
+	c.DNS["campus_server"] = "10.1.1.1"
+	n := NewNetworkManager(c, t.TempDir())
+	if _, err := n.Apply(netSessions(), true); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(k.Inputs, "\n")
+	for _, want := range []string{
+		"-A SF_MARK -d 100.35.0.0/16 -j RETURN",
+		"-A SF_MARK -m mark --mark 0x162/0xffff -j RETURN",
+		"-A SF_DNS -d 192.168.6.0/24 -j RETURN",
+		"-A SF_DNS -d 10.1.1.1/32 -j RETURN",
+		"-A SF_DNS -d 198.18.0.0/15 -j RETURN",
+		"-A SF_DNS -m mark --mark 0x162/0xffff -j RETURN",
+		"-A SF_DNS -p udp --dport 53 -j REDIRECT --to-ports 53",
+		"-A SF_DNS -p tcp --dport 53 -j REDIRECT --to-ports 53",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing iptables rule %q in:\n%s", want, joined)
+		}
+	}
+	for _, call := range k.Calls {
+		if indexOf(call, "OUTPUT") >= 0 {
+			t.Fatalf("hijack_lan_dns must never touch OUTPUT chain: %v", call)
+		}
+	}
+
+	// nftables backend parity.
+	kNFT := newNativeKernel(t)
+	cNFT := DefaultConfig()
+	cNFT.Routing = M{
+		"enabled":              true,
+		"backend":              "nft",
+		"extra_excluded_cidrs": []string{"100.35.0.0/16"},
+		"passthrough_marks":    []string{"0x162/0xffff"},
+	}
+	cNFT.DNS["hijack_lan_dns"] = true
+	nNFT := NewNetworkManager(cNFT, t.TempDir())
+	if _, err := nNFT.Apply(netSessions(), true); err != nil {
+		t.Fatal(err)
+	}
+	nftJoined := strings.Join(kNFT.Inputs, "\n")
+	for _, want := range []string{
+		"add rule inet srunfusion classify ip daddr 100.35.0.0/16 return",
+		"add rule inet srunfusion classify meta mark & 0xffff == 0x162 return",
+		"priority dstnat + 5",
+		"add rule inet srunfusion dns_hijack ip daddr 10.1.1.1/32 return",
+		"add rule inet srunfusion dns_hijack meta mark & 0xffff == 0x162 return",
+		"meta l4proto { udp, tcp } th dport 53 redirect to :53",
+	} {
+		if !strings.Contains(nftJoined, want) {
+			t.Fatalf("missing nft rule %q in:\n%s", want, nftJoined)
+		}
+	}
+
+	// Validation rejects bad CIDRs and unmasked/overlapping passthrough marks before mutation.
+	for _, badRouting := range []M{
+		{"enabled": true, "backend": "iptables", "extra_excluded_cidrs": []string{"not-a-cidr"}},
+		{"enabled": true, "backend": "iptables", "passthrough_marks": []string{"0x162"}},
+		{"enabled": true, "backend": "iptables", "passthrough_marks": []string{"0x10000/0xff0000"}},
+	} {
+		kb := newNativeKernel(t)
+		cb := DefaultConfig()
+		cb.Routing = badRouting
+		if _, err := NewNetworkManager(cb, t.TempDir()).Apply(netSessions(), true); err == nil {
+			t.Fatalf("accepted invalid routing options: %+v", badRouting)
+		}
+		if len(kb.Calls) != 0 {
+			t.Fatalf("mutated kernel before routing option validation: %v", kb.Calls)
+		}
+	}
+}
+
+func TestNativeReconcileFirewallSignalChecksProcIdentity(t *testing.T) {
+	runtime := t.TempDir()
+	proc := t.TempDir()
+	oldProc := firewallProcRoot
+	oldSig := signalFirewallFn
+	firewallProcRoot = proc
+	signaled := 0
+	signalFirewallFn = func(pid int) error { signaled = pid; return nil }
+	t.Cleanup(func() { firewallProcRoot = oldProc; signalFirewallFn = oldSig })
+
+	if got := text(ReconcileFirewallSignal(runtime), "state", ""); got != "not_running" {
+		t.Fatalf("expected not_running without status.json: %s", got)
+	}
+	if err := WriteJSON(runtime+"/status.json", M{"pid": 4242}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(proc+"/4242", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(proc+"/4242/cmdline", []byte("/usr/bin/other\x00daemon\x00"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := text(ReconcileFirewallSignal(runtime), "state", ""); got != "not_running" || signaled != 0 {
+		t.Fatalf("signaled non-srunfusion process: state=%s signaled=%d", got, signaled)
+	}
+	if err := os.WriteFile(proc+"/4242/cmdline", []byte("/usr/bin/srunfusion\x00daemon\x00"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := text(ReconcileFirewallSignal(runtime), "state", ""); got != "signaled" || signaled != 4242 {
+		t.Fatalf("failed to signal live srunfusion daemon: state=%s signaled=%d", got, signaled)
 	}
 }

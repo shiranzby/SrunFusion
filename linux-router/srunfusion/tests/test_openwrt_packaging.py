@@ -62,6 +62,13 @@ class OpenWrtPackagingTests(unittest.TestCase):
                             for service in ("srunfusion-pppoe", "srunfusion-wifi"):
                                 self.assertEqual(archive.getmember("./usr/share/srunfusion/init.d/" + service).mode, 0o755)
                             self.assertEqual(archive.getmember("./usr/share/srunfusion/register-services.sh").mode, 0o755)
+                            self.assertEqual(archive.getmember("./usr/share/srunfusion/firewall.include").mode, 0o755)
+                            fw_inc = archive.extractfile("./usr/share/srunfusion/firewall.include").read()
+                            self.assertIn(b"reconcile-firewall", fw_inc)
+                            reg_sh = archive.extractfile("./usr/share/srunfusion/register-services.sh").read()
+                            self.assertIn(b"firewall.srunfusion=include", reg_sh)
+                            unreg_sh = archive.extractfile("./usr/share/srunfusion/unregister-services.sh").read()
+                            self.assertIn(b"firewall.srunfusion", unreg_sh)
                             hook = archive.extractfile("./etc/udhcpc.user.d/95-srunfusion-lease").read()
                             self.assertIn(b"bound|renew", hook)
                             self.assertIn(b".request", hook)
@@ -327,23 +334,33 @@ class OpenWrtPackagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as local:
             path = Path(local) / "dns-campus-only" / "config.json"
             result = self.invoke("preferences-save", path, {
+                "routing_extra_excluded_cidrs": "100.35.0.0/16, 10.88.88.0/24",
+                "routing_passthrough_marks": "0x162/0xffff",
                 "dns_enabled": True,
                 "dns_campus_only": True,
                 "dns_servers": "",
                 "dns_campus_server": "10.1.1.1",
                 "dns_campus_domains": "nchu.edu.cn, campus.local",
+                "dns_hijack_lan_dns": True,
                 "dns_openclash_sync": True,
                 "dns_openclash_direct_rules": False,
                 "dns_openclash_edu_fallback": True,
             })
             self.assertEqual(result.returncode, 0, result.stderr)
             saved = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["routing"]["extra_excluded_cidrs"], ["100.35.0.0/16", "10.88.88.0/24"])
+            self.assertEqual(saved["routing"]["passthrough_marks"], ["0x162/0xffff"])
             self.assertTrue(saved["dns"]["enabled"])
             self.assertTrue(saved["dns"]["campus_only"])
             self.assertTrue(saved["dns"]["campus_enabled"])
+            self.assertTrue(saved["dns"]["hijack_lan_dns"])
             self.assertTrue(saved["dns"]["openclash_sync"])
             self.assertFalse(saved["dns"]["openclash_direct_rules"])
             self.assertTrue(saved["dns"]["openclash_edu_fallback"])
+            bad_mark = self.invoke("preferences-save", path, {
+                "routing_passthrough_marks": "0x10000/0xff0000",
+            })
+            self.assertNotEqual(bad_mark.returncode, 0)
             self.assertEqual(saved["dns"]["servers"], [])
             self.assertEqual(saved["dns"]["campus_domains"], ["nchu.edu.cn", "campus.local"])
             bad = self.invoke("preferences-save", path, {
