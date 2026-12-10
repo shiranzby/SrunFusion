@@ -30,7 +30,7 @@ from srunfusion_wireless import (WIFI_CONFIG, configure_wifi, save_wifi_credenti
                              save_wifi_settings, probe_wifi_capabilities,
                              load_wifi_runtime_config, wireless_daemon, wireless_status)
 
-VERSION = '1.0.3'
+VERSION = '1.0.4'
 RUNTIME = '/var/run/srunfusion'
 
 
@@ -144,8 +144,8 @@ def migrate_srun71_config(source_path='/etc/srun71/config.json', target_path=DEF
         'recommended_coexistence_preview': recommended_coexistence_preview(campus_server),
         'next_steps': [
             '1. 运行 srunfusion doctor 核查依赖与多插件 DNS 诊断（零中断只读）',
-            '2. 切流窗口执行: /etc/init.d/srun71 stop && /etc/init.d/srun71 disable && /etc/init.d/srunfusion enable && /etc/init.d/srunfusion start',
-            '3. 保留 /etc/srun71 作为冷备；如需秒级回退: /etc/init.d/srunfusion stop && /etc/init.d/srun71 start',
+            '2. 切流窗口执行: /etc/init.d/srun71-pppoe stop && /etc/init.d/srun71-pppoe disable && /etc/init.d/srunfusion-pppoe enable && /etc/init.d/srunfusion-pppoe start',
+            '3. 保留 /etc/srun71 作为冷备；如需秒级回退: /etc/init.d/srunfusion-pppoe stop && /etc/init.d/srun71-pppoe start',
         ],
     }
 
@@ -1206,7 +1206,7 @@ def main(argv=None):
         recover_install(args[1], args[2])
         return 0
     if action in ('help', '-h', '--help'):
-        print('SrunFusion v1.0.3 单文件版\n无参数进入交互菜单。\n'
+        print('SrunFusion v1.0.4 单文件版\n无参数进入交互菜单。\n'
               'menu | config | monitor | logs | doctor | install | uninstall | connect | stop | restart | '
               'daemon | reconcile-firewall | migrate-srun71 | status | time | rollback | devices | ipv6-plan [--config 路径]\n'
               'wifi-config | wifi-daemon [--config 无线配置路径] | wifi-status | wifi-channels\n'

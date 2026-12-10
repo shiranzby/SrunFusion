@@ -179,11 +179,11 @@ srunfusion migrate-srun71 --source /etc/srun71/config.json --config /etc/srunfus
 srunfusion doctor
 
 # 4. 切流窗口（停旧启新，建议在本地 LAN SSH 终端执行）
-/etc/init.d/srun71 stop && /etc/init.d/srun71 disable
-/etc/init.d/srunfusion enable && /etc/init.d/srunfusion start
+/etc/init.d/srun71-pppoe stop && /etc/init.d/srun71-pppoe disable
+/etc/init.d/srunfusion-pppoe enable && /etc/init.d/srunfusion-pppoe start
 
 # 5. 如需回退至旧版 srun71（/etc/srun71 原封未动）
-/etc/init.d/srunfusion stop && /etc/init.d/srun71 start
+/etc/init.d/srunfusion-pppoe stop && /etc/init.d/srun71-pppoe start
 ```
 
 ## OpenWrt IPK 与 LuCI

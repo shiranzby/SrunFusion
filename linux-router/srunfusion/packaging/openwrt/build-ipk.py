@@ -170,7 +170,7 @@ def describe(path):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--version", default="1.0.3-1")
+    parser.add_argument("--version", default="1.0.4-1")
     parser.add_argument("--runtime", choices=("native", "python"), default="native")
     parser.add_argument("--architecture", default=None)
     parser.add_argument("--binary", default=None)
@@ -195,15 +195,15 @@ def main():
                     cwd=ROOT,
                     check=True,
                 )
-            source = ROOT / "dist" / "SrunFusion-Native-1.0.3" / target / "SrunFusion"
+            source = ROOT / "dist" / "SrunFusion-Native-1.0.4" / target / "SrunFusion"
         if not source.is_file():
             parser.error(f"missing native binary: {source}")
     else:
-        source = ROOT / "dist" / "SrunFusion_1.0.3_linux_python.py"
+        source = ROOT / "dist" / "SrunFusion_1.0.4_linux_python.py"
         if not args.skip_build:
             subprocess.run([sys.executable, str(ROOT / "tools" / "build-srunfusion-release.py")], cwd=ROOT, check=True)
         if not source.is_file():
-            parser.error("build dist/SrunFusion_1.0.3_linux_python.py before using --skip-build")
+            parser.error("build dist/SrunFusion_1.0.4_linux_python.py before using --skip-build")
     packages = [
         build_package(name, args.version, arch, source, runtime=args.runtime)
         for name in DEPENDENCIES

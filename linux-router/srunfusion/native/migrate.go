@@ -180,8 +180,8 @@ func MigrateSrun71(sourcePath, targetPath string, dryRun, openclashPreset, force
 		"recommended_coexistence_preview": recommendedCoexistencePreview(campusServer),
 		"next_steps": []string{
 			"1. 运行 srunfusion doctor 核查依赖与多插件 DNS 诊断（零中断只读）",
-			"2. 切流窗口执行: /etc/init.d/srun71 stop && /etc/init.d/srun71 disable && /etc/init.d/srunfusion enable && /etc/init.d/srunfusion start",
-			"3. 保留 /etc/srun71 作为冷备；如需秒级回退: /etc/init.d/srunfusion stop && /etc/init.d/srun71 start",
+			"2. 切流窗口执行: /etc/init.d/srun71-pppoe stop && /etc/init.d/srun71-pppoe disable && /etc/init.d/srunfusion-pppoe enable && /etc/init.d/srunfusion-pppoe start",
+			"3. 保留 /etc/srun71 作为冷备；如需秒级回退: /etc/init.d/srunfusion-pppoe stop && /etc/init.d/srun71-pppoe start",
 		},
 	}
 	return report, nil

@@ -12,7 +12,7 @@ if str(ROOT / "src") not in sys.path:
 from srunfusion import migrate_srun71_config
 from srunfusion_core import load_config
 
-CLI = ROOT / "dist" / "SrunFusion_1.0.3_linux_python.py"
+CLI = ROOT / "dist" / "SrunFusion_1.0.4_linux_python.py"
 
 
 def _write_legacy_config(base_dir: Path):
