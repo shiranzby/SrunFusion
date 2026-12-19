@@ -24,6 +24,7 @@ CHAIN = "SF_NAT6"
 FORWARD_CHAIN = "SF_FWD6"
 MSS_CHAIN = "SF_MSS6"
 IPV6_TABLE = "17160"
+IPV6_LOCAL_RULE_PRIORITY = "10650"
 IPV6_RULE_PRIORITY = "10660"
 DEFAULT_ULA = "fd71:7171:1::/64"
 MODES = {"off", "auto", "pd", "nat66"}
@@ -544,9 +545,11 @@ class IPv6Manager:
         pd = self._existing_pd([primary] if primary else []) if mode in {"auto", "pd"} else None
         if not pd and primary and mode in {"auto", "pd"}:
             pd = self._callback_pd(primary)
+        allow_all = bool(self.config.get("allow_all", False))
         plan = {"mode": mode, "apply": mode != "off", "lan_interface": self.config["lan_interface"],
                 "chain": CHAIN, "forward_chain": FORWARD_CHAIN, "sessions": sessions, "pd": pd, "pd_probe": None,
                 "commands": [], "warnings": [], "devices": self._allowed_devices(),
+                "allow_all": allow_all, "deny_unselected": not allow_all,
                 "claims": {"pd_verified": bool(pd), "lan_ra_configured": False,
                            "mac_is_not_strong_identity": True}}
         plan["upstream"] = primary
@@ -576,7 +579,10 @@ class IPv6Manager:
         lan_prefix = next(delegated.subnets(new_prefix=64)) if delegated.prefixlen < 64 else delegated
         lan = self.config["lan_interface"]
         return [["ip", "-6", "addr", "replace", str(lan_prefix.network_address + 1) + "/64", "dev", lan],
+                ["ip", "-6", "route", "replace", "table", IPV6_TABLE, str(lan_prefix), "dev", lan],
                 self._default_route_command(session),
+                ["ip", "-6", "rule", "add", "priority", IPV6_LOCAL_RULE_PRIORITY, "from", str(lan_prefix),
+                 "to", str(lan_prefix), "lookup", "main"],
                 ["ip", "-6", "rule", "add", "priority", IPV6_RULE_PRIORITY, "from", str(lan_prefix),
                  "lookup", IPV6_TABLE]] + self._forward_commands(session, str(lan_prefix))
 
@@ -604,10 +610,13 @@ class IPv6Manager:
                     ["ip6tables", "-t", "filter", "-I", "FORWARD", "1", "-j", FORWARD_CHAIN],
                     ["ip6tables", "-A", FORWARD_CHAIN, "-i", uplink, "-o", lan,
                      "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT"]]
-        for item in self._allowed_devices():
-            commands.append(["ip6tables", "-A", FORWARD_CHAIN, "-i", lan, "-o", uplink, "-s", prefix,
-                             "-m", "mac", "--mac-source", item["mac"], "-j", "ACCEPT"])
-        commands.append(["ip6tables", "-A", FORWARD_CHAIN, "-i", lan, "-o", uplink, "-s", prefix, "-j", "DROP"])
+        if self.config.get("allow_all"):
+            commands.append(["ip6tables", "-A", FORWARD_CHAIN, "-i", lan, "-o", uplink, "-s", prefix, "-j", "ACCEPT"])
+        else:
+            for item in self._allowed_devices():
+                commands.append(["ip6tables", "-A", FORWARD_CHAIN, "-i", lan, "-o", uplink, "-s", prefix,
+                                 "-m", "mac", "--mac-source", item["mac"], "-j", "ACCEPT"])
+            commands.append(["ip6tables", "-A", FORWARD_CHAIN, "-i", lan, "-o", uplink, "-s", prefix, "-j", "DROP"])
         commands += [["ip6tables", "-t", "mangle", "-N", MSS_CHAIN],
                      ["ip6tables", "-t", "mangle", "-F", MSS_CHAIN],
                      ["ip6tables", "-t", "mangle", "-C", "FORWARD", "-j", MSS_CHAIN],
@@ -622,7 +631,10 @@ class IPv6Manager:
         lan = self.config["lan_interface"]
         ula = str(ipaddress.IPv6Network(self.config["ula_prefix"], strict=False))
         commands = [["ip", "-6", "addr", "replace", str(ipaddress.IPv6Network(ula).network_address + 1) + "/64", "dev", lan],
+                    ["ip", "-6", "route", "replace", "table", IPV6_TABLE, ula, "dev", lan],
                     self._default_route_command(session),
+                    ["ip", "-6", "rule", "add", "priority", IPV6_LOCAL_RULE_PRIORITY, "from", ula,
+                     "to", ula, "lookup", "main"],
                     ["ip", "-6", "rule", "add", "priority", IPV6_RULE_PRIORITY, "from", ula,
                      "lookup", IPV6_TABLE],
                     ["ip6tables", "-t", "nat", "-N", CHAIN],
@@ -770,10 +782,19 @@ class IPv6Manager:
             if command[:4] == ["ip", "-6", "rule", "add"]:
                 rules = self._invoke(["ip", "-6", "rule", "show"])
                 rule_lines = _text(rules).splitlines()
+                prio = command[command.index("priority") + 1]
                 matching_priority = [line for line in rule_lines
-                                     if line.strip().startswith(IPV6_RULE_PRIORITY + ":")]
-                expected = "from " + command[command.index("from") + 1]
-                if any(expected in line and ("lookup " + IPV6_TABLE) in line for line in matching_priority):
+                                     if line.strip().startswith(prio + ":")]
+                expected_from = "from " + command[command.index("from") + 1]
+                expected_lookup = "lookup " + command[command.index("lookup") + 1]
+                expected_to = ("to " + command[command.index("to") + 1]) if "to" in command else None
+                def _rule_matches(line):
+                    if expected_from not in line or expected_lookup not in line:
+                        return False
+                    if expected_to is not None:
+                        return expected_to in line
+                    return " to " not in line
+                if any(_rule_matches(line) for line in matching_priority):
                     continue
                 if _exit(rules) or matching_priority:
                     result["errors"].append({"command": command, "output": "IPv6 policy priority is unavailable"})
@@ -817,8 +838,12 @@ class IPv6Manager:
                             ["ip6tables", "-t", "nat", "-F", CHAIN], ["ip6tables", "-t", "nat", "-X", CHAIN],
                             ["ip6tables", "-F", FORWARD_CHAIN], ["ip6tables", "-X", FORWARD_CHAIN],
                             ["ip6tables", "-t", "mangle", "-F", MSS_CHAIN], ["ip6tables", "-t", "mangle", "-X", MSS_CHAIN],
+                            ["ip", "-6", "rule", "del", "priority", IPV6_LOCAL_RULE_PRIORITY, "from", source_prefix,
+                             "to", source_prefix, "lookup", "main"],
                             ["ip", "-6", "rule", "del", "priority", IPV6_RULE_PRIORITY, "from", source_prefix,
                              "lookup", IPV6_TABLE],
+                            ["ip", "-6", "route", "del", "table", IPV6_TABLE, source_prefix, "dev",
+                             self.config["lan_interface"]],
                             route_delete):
                 current = self._invoke(command)
                 if _exit(current) == 0:

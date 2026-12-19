@@ -67,7 +67,7 @@ opkg install /tmp/SrunFusion_1.0.0-1_aarch64_cortex-a53.ipk /tmp/SrunFusion_1.0.
 
 ## LuCI 控制页面
 
-安装后进入 OpenWrt Web 后台 **「服务 → SrunFusion 校园网」**：
+安装后进入 OpenWrt Web 后台 **「服务 → SrunFusion」**：
 
 1. **校园网络**：桌面端左侧配置无线认证（自动优先可扫到校园 SSID 的 2.4 GHz STA 接口，支持主动扫描射频信道与信号强度展示、支持锁定信道），右侧配置有线 PPPoE（支持双物理网口独立线路）；底部折叠「全局高级设置」支持开启「无线 + 有线」或双口多链路聚合、IPv6 PD/NAT66 与校园时间源设置。
 2. **连接监控**：统一展示无线/有线运行态及活动「认证会话」流量速率。

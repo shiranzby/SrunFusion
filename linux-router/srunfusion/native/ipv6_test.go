@@ -131,7 +131,7 @@ func TestNativeIPv6RejectsExistingPythonPrefixPolicy(t *testing.T) {
 		}
 		return previous(args, input)
 	}
-	if e := v.ipv6Route("fd71:7171:1::/64", netSessions()[0]); e == nil {
+	if e := v.ipv6Route("fd71:7171:1::/64", "br-lan", netSessions()[0]); e == nil {
 		t.Fatal("overlapping old IPv6 policy accepted")
 	}
 }
@@ -592,5 +592,165 @@ func TestNativeDeviceExplicitIPv6AndAdmissionMatchPythonFilter(t *testing.T) {
 	macs, e := v.allowedMACs()
 	if e != nil || len(macs) != 2 {
 		t.Fatal(macs, e)
+	}
+}
+
+func TestNativeIPv6InstallsLocalReturnRuleAndConnectedLANRoute(t *testing.T) {
+	v, k := ipv6Fixture(t)
+	s := netSessions()[0]
+	s.IPv6 = "2409:100::1"
+	plan, e := NativeIPv6Plan(v.Config, []Session{s})
+	if e != nil {
+		t.Fatal(e)
+	}
+	planCmds := []string{}
+	for _, cmd := range plan["commands"].([][]string) {
+		planCmds = append(planCmds, strings.Join(cmd, " "))
+	}
+	joinedPlan := strings.Join(planCmds, "\n")
+	for _, want := range []string{
+		"ip -6 route add table 18660 fd71:7171:1::/64 dev br-lan",
+		"ip -6 rule add priority 12650 from fd71:7171:1::/64 to fd71:7171:1::/64 lookup main",
+	} {
+		if !strings.Contains(joinedPlan, want) {
+			t.Fatalf("plan missing %q:\n%s", want, joinedPlan)
+		}
+	}
+	state, e := v.Apply([]Session{s})
+	if e != nil || state["state"] != "applied" {
+		t.Fatalf("apply failed: %v %+v", e, state)
+	}
+	var sawConnected, sawLocalRule bool
+	for _, args := range k.Calls {
+		line := strings.Join(args, " ")
+		if line == "ip -6 route add table 18660 fd71:7171:1::/64 dev br-lan" {
+			sawConnected = true
+		}
+		if line == "ip -6 rule add priority 12650 from fd71:7171:1::/64 to fd71:7171:1::/64 lookup main" {
+			sawLocalRule = true
+		}
+	}
+	if !sawConnected || !sawLocalRule {
+		t.Fatalf("missing local return routing: connected=%v localRule=%v", sawConnected, sawLocalRule)
+	}
+	if !v.Owner.has([]string{"ip", "-6", "route", "del", "table", "18660", "fd71:7171:1::/64", "dev", "br-lan"}) {
+		t.Fatalf("connected LAN route not tracked in resource owner: %+v", v.Owner.Log.Resources)
+	}
+	if !v.Owner.has([]string{"ip", "-6", "rule", "del", "priority", "12650", "from", "fd71:7171:1::/64", "to", "fd71:7171:1::/64", "lookup", "main"}) {
+		t.Fatalf("local return rule not tracked in resource owner: %+v", v.Owner.Log.Resources)
+	}
+	k.Calls = nil
+	if e := v.Cleanup(); e != nil {
+		t.Fatal(e)
+	}
+	var delLocalRule bool
+	for _, args := range k.Calls {
+		line := strings.Join(args, " ")
+		if line == "ip -6 rule del priority 12650 from fd71:7171:1::/64 to fd71:7171:1::/64 lookup main" {
+			delLocalRule = true
+		}
+	}
+	if !delLocalRule || len(v.Owner.Log.Resources) != 0 {
+		t.Fatalf("cleanup missed local return routing: delLocalRule=%v remaining=%+v", delLocalRule, v.Owner.Log.Resources)
+	}
+}
+
+func TestNativeIPv6CoexistsWithPreexistingLocalReturnRuleAndRecoversStaleOwnRule(t *testing.T) {
+	v, k := ipv6Fixture(t)
+	s := netSessions()[0]
+	s.IPv6 = "2409:100::1"
+	previous := RunCommand
+	RunCommand = func(args []string, input string) (string, error) {
+		if strings.Join(args, " ") == "ip -6 rule show" {
+			return "12650:\tfrom fd71:7171:1::/64 to fd71:7171:1::/64 lookup main\n12660:\tfrom fd71:7171:1::/64 lookup 18660\n", nil
+		}
+		if strings.Join(args, " ") == "ip -6 route show table all" {
+			return "default dev ppp10 table 18660 metric 1024\n", nil
+		}
+		return previous(args, input)
+	}
+	state, e := v.Apply([]Session{s})
+	if e != nil || state["state"] != "applied" {
+		t.Fatalf("expected coexistence/self-heal with existing 12650/12660, got err=%v state=%+v", e, state)
+	}
+	for _, args := range k.Calls {
+		if strings.Join(args, " ") == "ip -6 rule add priority 12650 from fd71:7171:1::/64 to fd71:7171:1::/64 lookup main" {
+			t.Fatal("duplicated external 12650 rule")
+		}
+	}
+	k.Calls = nil
+	if e := v.Cleanup(); e != nil {
+		t.Fatal(e)
+	}
+	for _, args := range k.Calls {
+		if strings.Join(args, " ") == "ip -6 rule del priority 12650 from fd71:7171:1::/64 to fd71:7171:1::/64 lookup main" {
+			t.Fatal("deleted external admin 12650 rule on cleanup")
+		}
+	}
+}
+
+func TestNativeIPv6AllowAllAcceptsWholeLANPrefixInIP6TablesAndNFT(t *testing.T) {
+	v, k := ipv6Fixture(t)
+	v.Config.IPv6["allow_all"] = true
+	v.Config.IPv6["devices"] = []M{}
+	s := netSessions()[0]
+	s.IPv6 = "2409:100::1"
+	plan, e := NativeIPv6Plan(v.Config, []Session{s})
+	if e != nil {
+		t.Fatal(e)
+	}
+	fw := object(plan["firewall"])
+	if !boolean(fw, "allow_all", false) || boolean(fw, "deny_unselected", true) || text(fw, "native_table", "") != "srunfusion6" {
+		t.Fatalf("unexpected allow_all firewall plan: %+v", fw)
+	}
+	state, e := v.Apply([]Session{s})
+	if e != nil || state["state"] != "applied" {
+		t.Fatalf("ip6tables allow_all failed: %v %+v", e, state)
+	}
+	payload := strings.Join(k.Inputs, "\n")
+	if !strings.Contains(payload, "-A SF_FWD6 -i br-lan -o ppp10 -s fd71:7171:1::/64 -j ACCEPT") || strings.Contains(payload, "-j DROP") {
+		t.Fatalf("unexpected SF_FWD6 allow_all payload:\n%s", payload)
+	}
+
+	v2, k2 := ipv6Fixture(t)
+	v2.Config.IPv6["allow_all"] = true
+	v2.Config.IPv6["devices"] = []M{}
+	v2.Config.Routing = M{"backend": "nft"}
+	tableCreated := false
+	prev := RunCommand
+	RunCommand = func(args []string, input string) (string, error) {
+		if strings.Join(args, " ") == "nft -f -" && strings.Contains(input, "add table inet srunfusion6") {
+			tableCreated = true
+		}
+		if strings.Join(args, " ") == "nft list table inet srunfusion6" {
+			if !tableCreated {
+				return "Error: No such file or directory", errors.New("no such table")
+			}
+			return "table inet srunfusion6 {}", nil
+		}
+		if strings.Join(args, " ") == "nft list chain inet fw4 forward" {
+			return "Error: No such file or directory", errors.New("no fw4")
+		}
+		return prev(args, input)
+	}
+	if _, e := v2.Apply([]Session{s}); e != nil {
+		t.Fatalf("nft allow_all failed: %v", e)
+	}
+	nftPayload := strings.Join(k2.Inputs, "\n")
+	if !strings.Contains(nftPayload, `add rule inet srunfusion6 forward iifname "br-lan" oifname "ppp10" ip6 saddr fd71:7171:1::/64 accept`) || strings.Contains(nftPayload, " drop\n") {
+		t.Fatalf("unexpected nft allow_all payload:\n%s", nftPayload)
+	}
+	k2.Calls = nil
+	if e := v2.Cleanup(); e != nil {
+		t.Fatal(e)
+	}
+	deletedTable := false
+	for _, args := range k2.Calls {
+		if strings.Join(args, " ") == "nft delete table inet srunfusion6" {
+			deletedTable = true
+		}
+	}
+	if !deletedTable {
+		t.Fatalf("nft cleanup did not delete inet srunfusion6: %+v", k2.Calls)
 	}
 }

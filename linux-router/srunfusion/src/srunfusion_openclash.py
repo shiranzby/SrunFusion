@@ -321,6 +321,41 @@ def render_overwrite_script(existing, campus_server, enforce_bootstrap=True, str
     return "\n".join(raw_lines + block_lines) + "\n"
 
 
+def render_firewall_rules_script(existing):
+    cleaned, _ = strip_managed_block(existing or "")
+    if not cleaned.strip():
+        cleaned = "#!/bin/sh\nexit 0\n"
+    block_lines = [
+        BEGIN_MARKER,
+        "for _sf_ipver in -4 -6; do",
+        "\tip $_sf_ipver rule show 2>/dev/null | while IFS= read -r _sf_line; do",
+        '\t\tcase "$_sf_line" in',
+        '\t\t\t*"fwmark 0x162 lookup 354"*)',
+        '\t\t\t\t_sf_pref="${_sf_line%%:*}"',
+        '\t\t\t\tip $_sf_ipver rule del pref "$_sf_pref" fwmark 0x162 lookup 354 2>/dev/null || ip $_sf_ipver rule del fwmark 0x162 lookup 354 2>/dev/null || true',
+        '\t\t\t\tif ! ip $_sf_ipver rule show 2>/dev/null | grep -Fq "fwmark 0x162/0xffff lookup 354"; then',
+        '\t\t\t\t\tip $_sf_ipver rule add pref "${_sf_pref:-12009}" fwmark 0x162/0xffff lookup 354 2>/dev/null || ip $_sf_ipver rule add pref 12009 fwmark 0x162/0xffff lookup 354 2>/dev/null || true',
+        "\t\t\t\tfi",
+        "\t\t\t\t;;",
+        "\t\tesac",
+        "\tdone",
+        "done",
+        END_MARKER,
+    ]
+    raw_lines = cleaned[:-1].split("\n") if cleaned.endswith("\n") else cleaned.split("\n")
+    exit_idxs = [
+        idx for idx, line in enumerate(raw_lines)
+        if line == line.lstrip(" \t") and _TOP_EXIT_RE.match(line)
+    ]
+    if exit_idxs:
+        last_idx = exit_idxs[-1]
+        if len(exit_idxs) > 1 or not _TOP_EXIT0_RE.match(raw_lines[last_idx]):
+            raise ValueError("openclash_custom_firewall_rules.sh contains an earlier or non-zero top-level exit; refusing to insert managed block")
+        result = raw_lines[:last_idx] + block_lines + raw_lines[last_idx:]
+        return "\n".join(result) + "\n"
+    return "\n".join(raw_lines + block_lines) + "\n"
+
+
 def _atomic_write(path, data, mode=0o644, validator=None):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = os.path.join(os.path.dirname(path), ".srunfusion-oc-" + os.urandom(8).hex() + ".tmp")
@@ -347,7 +382,7 @@ def _cleanup_file(path, owner, shell_check=None):
     if not had_block:
         return False
     trimmed = cleaned.strip()
-    if not owner.get("existed") and trimmed in ("", "rules:"):
+    if not owner.get("existed") and trimmed in ("", "rules:", "#!/bin/sh\nexit 0"):
         os.unlink(path)
         return True
     mode = int(owner.get("mode") or 0o644)
@@ -454,17 +489,30 @@ def inspect_openclash(config, runner=None):
                 overwrite_synced = BEGIN_MARKER in stream.read()
         except OSError:
             pass
+    fw_rules_path = os.path.join(custom_dir, "openclash_custom_firewall_rules.sh")
+    fw_rules_synced = False
+    if os.path.exists(fw_rules_path):
+        try:
+            with open(fw_rules_path, encoding="utf-8", errors="replace") as stream:
+                fw_rules_synced = BEGIN_MARKER in stream.read()
+        except OSError:
+            pass
+    overwrite_sync_enabled = bool(dns_cfg.get("openclash_overwrite_sync", False))
+    enforce_bootstrap_dns = bool(dns_cfg.get("openclash_enforce_bootstrap_dns", True))
+    bootstrap_mitigated = overwrite_sync_enabled and enforce_bootstrap_dns and overwrite_synced
 
     report = {
         "installed": False,
         "sync_enabled": bool(dns_cfg.get("openclash_sync", False)),
         "direct_rules_enabled": bool(dns_cfg.get("openclash_direct_rules", True)),
         "edu_fallback_enabled": bool(dns_cfg.get("openclash_edu_fallback", False)),
-        "overwrite_sync_enabled": bool(dns_cfg.get("openclash_overwrite_sync", False)),
-        "enforce_bootstrap_dns": bool(dns_cfg.get("openclash_enforce_bootstrap_dns", True)),
+        "overwrite_sync_enabled": overwrite_sync_enabled,
+        "enforce_bootstrap_dns": enforce_bootstrap_dns,
+        "bootstrap_dns_mitigated": bootstrap_mitigated,
         "strip_geosite_cn": bool(dns_cfg.get("openclash_strip_geosite_cn", False)),
         "overwrite_exists": overwrite_exists,
         "overwrite_synced": overwrite_synced,
+        "firewall_rules_synced": fw_rules_synced,
         "campus_only": campus_only,
         "custom_name_policy": "",
         "custom_fakeip_filter": "",
@@ -496,7 +544,7 @@ def inspect_openclash(config, runner=None):
                 report[opt] = snap["values"][0] if snap and snap.get("values") else ""
             pub_dns = detect_openclash_public_dns_servers(raw_uci, campus_server)
             report["openclash_public_dns"] = pub_dns
-            if pub_dns:
+            if pub_dns and not bootstrap_mitigated:
                 warnings.append(
                     "OpenClash @dns_servers 存在启用的外部公共 DNS（%s），校园网可能阻断或超时；建议关闭或启用终态覆写锁定 Bootstrap DNS"
                     % ", ".join(pub_dns)
@@ -680,6 +728,15 @@ class OpenClashManager:
                 True,
                 self.shell_check,
                 lambda text: render_overwrite_script(text, campus_server, enforce_bootstrap, strip_geosite_cn),
+            ))
+        fw_rules_path = os.path.join(custom_dir, "openclash_custom_firewall_rules.sh")
+        if sync_lists or (sync_overwrite and os.path.exists(fw_rules_path)):
+            file_specs.append((
+                fw_rules_path,
+                0o755,
+                False,
+                self.shell_check,
+                render_firewall_rules_script,
             ))
 
         for path, mode, must_exist, validator, renderer in file_specs:

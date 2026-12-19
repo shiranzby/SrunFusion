@@ -17,8 +17,8 @@ local wifi_service = "srunfusion-wifi"
 local actions = {connect = "start", stop = "stop", restart = "restart"}
 local wifi_fields = {"network", "interface", "ssid", "preferred_bssid", "preferred_channel",
     "portal_url", "ac_id", "resource_url", "resource_marker", "reconnect_delay",
-    "failure_cooldown", "dhcp_timeout", "reconnect_enabled", "channel_strict",
-    "credential_source", "credential_profile", "username", "password"}
+    "failure_cooldown", "dhcp_timeout", "reconnect_enabled", "channel_strict", "allow_shared_radio",
+    "ipv6_enabled", "credential_source", "credential_profile", "username", "password"}
 local wifi_runtime_fields = {"preferred_bssid", "preferred_channel", "portal_url", "ac_id",
     "resource_url", "resource_marker", "reconnect_delay", "failure_cooldown", "dhcp_timeout"}
 local wifi_defaults = {
@@ -37,7 +37,7 @@ local function query_value(name)
 end
 
 function index()
-    local page = entry({"admin", "services", "srunfusion"}, call("status"), _("SrunFusion 校园网"), 60)
+    local page = entry({"admin", "services", "srunfusion"}, call("status"), _("SrunFusion"), 60)
     page.acl_depends = {"luci-app-srunfusion"}
     entry({"admin", "services", "srunfusion", "monitor"}, call("monitor"), nil).leaf = true
     entry({"admin", "services", "srunfusion", "logs"}, call("logs"), nil).leaf = true
@@ -1701,11 +1701,20 @@ local function probe_openclash_coexistence(pppoe_config, dns_settings)
     if campus_server == "" then campus_server = "10.1.1.1" end
     local overwrite_path = "/etc/openclash/custom/openclash_custom_overwrite.sh"
     local overwrite_body = fs.readfile(overwrite_path) or ""
+    local fw_rules_path = "/etc/openclash/custom/openclash_custom_firewall_rules.sh"
+    local fw_rules_body = fs.readfile(fw_rules_path) or ""
+    local overwrite_synced = overwrite_body:find("# BEGIN SRUNFUSION MANAGED", 1, true) ~= nil
+    local bootstrap_mitigated = (dns_settings
+        and dns_settings.openclash_overwrite_sync == true
+        and dns_settings.openclash_enforce_bootstrap_dns ~= false
+        and overwrite_synced) or false
     local diag = {
         installed = false,
         synced = fs.access("/var/run/srunfusion/openclash.json") == true,
         overwrite_exists = fs.access(overwrite_path) == true,
-        overwrite_synced = overwrite_body:find("# BEGIN SRUNFUSION MANAGED", 1, true) ~= nil,
+        overwrite_synced = overwrite_synced,
+        firewall_rules_synced = fw_rules_body:find("# BEGIN SRUNFUSION MANAGED", 1, true) ~= nil,
+        bootstrap_dns_mitigated = bootstrap_mitigated,
         campus_only = dns_settings and dns_settings.campus_only == true or false,
         custom_name_policy = "",
         custom_fakeip_filter = "",
@@ -1816,7 +1825,7 @@ local function probe_openclash_coexistence(pppoe_config, dns_settings)
             diag.other_dns_plugins[#diag.other_dns_plugins + 1] = check.name
         end
     end
-    if #diag.openclash_public_dns > 0 then
+    if #diag.openclash_public_dns > 0 and not diag.bootstrap_dns_mitigated then
         diag.warnings[#diag.warnings + 1] = "检测到 openclash.@dns_servers 仍启用公网 DNS（"
             .. table.concat(diag.openclash_public_dns, ", ")
             .. "）；校园网直连易丢包，建议关闭或改用终态覆写锁定校内 DNS。"
@@ -2004,6 +2013,7 @@ local function render(message, failed, draft, page, logs, logs_meta, advanced_se
         ipv6_settings = {
             mode = preference_draft.ipv6_mode,
             configure_lan = preference_draft.ipv6_configure_lan,
+            allow_all = preference_draft.ipv6_allow_all,
             lan_interface = preference_draft.lan_interface,
             lan_uci_section = preference_draft.lan_uci_section,
             ula_prefix = preference_draft.ula_prefix,
@@ -2015,7 +2025,9 @@ local function render(message, failed, draft, page, logs, logs_meta, advanced_se
             and ipv6_settings.mode ~= "nat66" then
         ipv6_settings.mode = "auto"
     end
+    ipv6_settings.enabled = ipv6_settings.mode ~= "off"
     if ipv6_settings.configure_lan == nil then ipv6_settings.configure_lan = true end
+    ipv6_settings.allow_all = ipv6_settings.allow_all == true
     ipv6_settings.lan_interface = type(ipv6_settings.lan_interface) == "string"
         and ipv6_settings.lan_interface or "br-lan"
     ipv6_settings.lan_uci_section = type(ipv6_settings.lan_uci_section) == "string"
@@ -2265,6 +2277,10 @@ local results = {
     start = "已提交连接请求，请刷新查看链路状态。",
     restart = "已提交重连请求，请刷新查看链路状态。",
     stop = "已提交停止请求，请刷新查看结果。",
+    ipv6_on_applied = "IPv6 已开启，并已重启运行中的服务使配置即时生效。",
+    ipv6_off_applied = "IPv6 已关闭，已重启运行中的服务并彻底清理 IPv6 规则与 LAN 共享。",
+    ipv6_on_saved = "IPv6 已开启并保存，将在下次启动连接服务时生效。",
+    ipv6_off_saved = "IPv6 已关闭并已清理残留 IPv6 规则。",
 }
 
 function status()
@@ -2310,6 +2326,31 @@ local function run_settings(verb, settings)
     local ok, result = run_python(verb, settings)
     if ok then return true end
     return false, result
+end
+
+local function apply_ipv6_live_change(enabled)
+    local running = active_services()
+    local restarted_wired = false
+    local restarted_wifi = false
+    local w_svc = wired_service(running)
+    if w_svc and w_svc ~= "srun-pppoe" and running[w_svc]
+            and fs.access("/etc/init.d/" .. w_svc, "x") then
+        if sys.call("/etc/init.d/" .. w_svc .. " restart >/dev/null 2>&1") == 0 then
+            restarted_wired = true
+        end
+    end
+    if running[wifi_service] and fs.access("/etc/init.d/" .. wifi_service, "x") then
+        if sys.call("/etc/init.d/" .. wifi_service .. " restart >/dev/null 2>&1") == 0 then
+            restarted_wifi = true
+        end
+    end
+    if not enabled and not restarted_wired then
+        run_settings("ipv6-cleanup", nil)
+    end
+    if restarted_wired or restarted_wifi then
+        return enabled and "ipv6_on_applied" or "ipv6_off_applied"
+    end
+    return enabled and "ipv6_on_saved" or "ipv6_off_saved"
 end
 
 local function set_service_autostart(service_name, enabled)
@@ -2552,6 +2593,18 @@ function save()
             return http.status(400, "Bad account mode")
         end
         finish("saved", page)
+    elseif mode == "ipv6_toggle" then
+        local enabled = http.formvalue("ipv6_enabled") == "1"
+        ok, message = run_settings("preferences-save", {ipv6_enabled = enabled})
+        if ok and fs.access(config_paths.wifi) then
+            local current_wifi = read_json(config_paths.wifi)
+            if type(current_wifi) == "table" and next(current_wifi) ~= nil then
+                current_wifi.ipv6_enabled = enabled
+                run_settings("wifi-save", current_wifi)
+            end
+        end
+        if not ok then return render(message, true, draft, page) end
+        return finish(apply_ipv6_live_change(enabled), page)
     elseif mode == "preferences" then
         local existing_pppoe = read_json(config_paths.pppoe)
         local existing_ipv6 = type(existing_pppoe.ipv6) == "table" and existing_pppoe.ipv6 or {}
@@ -2564,12 +2617,16 @@ function save()
             wired_profile = http.formvalue("wired_profile") or "",
             ipv6_mode = http.formvalue("ipv6_mode") or existing_ipv6.mode or "auto",
             ipv6_configure_lan = http.formvalue("ipv6_configure_lan") == "1",
+            ipv6_allow_all = http.formvalue("ipv6_allow_all") == "1",
             lan_interface = http.formvalue("lan_interface") or existing_ipv6.lan_interface or "br-lan",
             lan_uci_section = http.formvalue("lan_uci_section") or existing_ipv6.lan_uci_section or "lan",
             ula_prefix = http.formvalue("ula_prefix") or existing_ipv6.ula_prefix or "fd71:7171:1::/64",
             pd_hint = http.formvalue("pd_hint") or existing_ipv6.pd_hint or "auto",
             pd_timeout = http.formvalue("pd_timeout") or tostring(existing_ipv6.pd_timeout or 12)
         }
+        if http.formvalue("ipv6_settings_present") == "1" then
+            settings.ipv6_enabled = http.formvalue("ipv6_enabled") == "1"
+        end
         if http.formvalue("resource_url") ~= nil then
             settings.resource_url = http.formvalue("resource_url") or ""
         end
@@ -2602,6 +2659,22 @@ function save()
         end
         draft = {preferences = settings}
         ok, message = run_settings("preferences-save", settings)
+        if ok and settings.ipv6_enabled ~= nil and fs.access(config_paths.wifi) then
+            local current_wifi = read_json(config_paths.wifi)
+            if type(current_wifi) == "table" and next(current_wifi) ~= nil then
+                current_wifi.ipv6_enabled = settings.ipv6_enabled
+                run_settings("wifi-save", current_wifi)
+            end
+        end
+        if ok and settings.ipv6_enabled ~= nil then
+            local prev_enabled = existing_ipv6.mode ~= "off"
+            local prev_allow_all = existing_ipv6.allow_all == true
+            if settings.ipv6_enabled ~= prev_enabled
+                    or settings.ipv6_mode ~= existing_ipv6.mode
+                    or settings.ipv6_allow_all ~= prev_allow_all then
+                return finish(apply_ipv6_live_change(settings.ipv6_enabled), page)
+            end
+        end
     elseif mode == "pppoe" then
         draft = {physical_interface = http.formvalue("physical_interface") or ""}
         ok, message = run_settings("pppoe-interface-save", draft)
@@ -2611,9 +2684,9 @@ function save()
         for _, key in ipairs(wifi_fields) do
             local value = current[key]
             if type(value) == "number" then value = tostring(value) end
-            if key == "reconnect_enabled" then
+            if key == "reconnect_enabled" or key == "ipv6_enabled" then
                 settings[key] = value ~= false
-            elseif key == "channel_strict" then
+            elseif key == "channel_strict" or key == "allow_shared_radio" then
                 settings[key] = value == true
             elseif key == "resource_url" then
                 settings[key] = type(value) == "string" and value or wifi_defaults.resource_url
@@ -2632,6 +2705,7 @@ function save()
         end
         settings.reconnect_enabled = http.formvalue("reconnect_enabled") == "1"
         settings.channel_strict = http.formvalue("channel_strict") == "1"
+        settings.allow_shared_radio = http.formvalue("allow_shared_radio") == "1"
         ok, message = run_settings("wifi-save", settings)
         settings.username, settings.password = nil, nil
         draft = {wifi = settings}
@@ -2672,8 +2746,8 @@ function action()
             local ok, message = run_settings(item.mode == "wifi" and "wifi-check" or "pppoe-check")
             if not ok then return render(message, true, nil, page) end
             if item.mode == "wifi"
-                    and sys.call("command -v iw >/dev/null && command -v wpa_cli >/dev/null") ~= 0 then
-                return render("无线服务需要安装 iw 和 wpa_cli", true, nil, page)
+                    and sys.call("command -v iw >/dev/null") ~= 0 then
+                return render("无线服务需要安装 iw", true, nil, page)
             end
         end
     end

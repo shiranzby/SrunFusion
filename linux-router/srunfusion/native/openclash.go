@@ -152,6 +152,56 @@ func renderOpenClashOverwriteScript(existing, campusServer string, enforceBootst
 	return strings.Join(result, "\n") + "\n", nil
 }
 
+func renderOpenClashFirewallRulesScript(existing string) (string, error) {
+	cleaned, _, err := stripManagedBlock(existing)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(cleaned) == "" {
+		cleaned = "#!/bin/sh\nexit 0\n"
+	}
+	blockLines := []string{
+		openclashBeginMarker,
+		`for _sf_ipver in -4 -6; do`,
+		`	ip $_sf_ipver rule show 2>/dev/null | while IFS= read -r _sf_line; do`,
+		`		case "$_sf_line" in`,
+		`			*"fwmark 0x162 lookup 354"*)`,
+		`				_sf_pref="${_sf_line%%:*}"`,
+		`				ip $_sf_ipver rule del pref "$_sf_pref" fwmark 0x162 lookup 354 2>/dev/null || ip $_sf_ipver rule del fwmark 0x162 lookup 354 2>/dev/null || true`,
+		`				if ! ip $_sf_ipver rule show 2>/dev/null | grep -Fq "fwmark 0x162/0xffff lookup 354"; then`,
+		`					ip $_sf_ipver rule add pref "${_sf_pref:-12009}" fwmark 0x162/0xffff lookup 354 2>/dev/null || ip $_sf_ipver rule add pref 12009 fwmark 0x162/0xffff lookup 354 2>/dev/null || true`,
+		`				fi`,
+		`				;;`,
+		`		esac`,
+		`	done`,
+		`done`,
+		openclashEndMarker,
+	}
+	rawLines := strings.Split(strings.TrimSuffix(cleaned, "\n"), "\n")
+	exitIdxs := []int{}
+	for i, line := range rawLines {
+		if line != strings.TrimLeft(line, " \t") {
+			continue
+		}
+		if openclashTopExitRe.MatchString(line) {
+			exitIdxs = append(exitIdxs, i)
+		}
+	}
+	if len(exitIdxs) > 0 {
+		lastIdx := exitIdxs[len(exitIdxs)-1]
+		if len(exitIdxs) > 1 || !openclashTopExit0Re.MatchString(rawLines[lastIdx]) {
+			return "", errors.New("openclash_custom_firewall_rules.sh contains an earlier or non-zero top-level exit; refusing to insert managed block")
+		}
+		result := make([]string, 0, len(rawLines)+len(blockLines))
+		result = append(result, rawLines[:lastIdx]...)
+		result = append(result, blockLines...)
+		result = append(result, rawLines[lastIdx:]...)
+		return strings.Join(result, "\n") + "\n", nil
+	}
+	result := append(rawLines, blockLines...)
+	return strings.Join(result, "\n") + "\n", nil
+}
+
 func openclashValidatedCampus(options M) (string, []string, error) {
 	server := strings.TrimSpace(text(options, "campus_server", "10.1.1.1"))
 	if net.ParseIP(server) == nil {
@@ -492,7 +542,7 @@ func cleanupOpenClashFile(path string, owner openclashFileOwner) (bool, error) {
 		return false, nil
 	}
 	trimmed := strings.TrimSpace(cleaned)
-	if !owner.Existed && (trimmed == "" || trimmed == "rules:") {
+	if !owner.Existed && (trimmed == "" || trimmed == "rules:" || trimmed == "#!/bin/sh\nexit 0") {
 		if err := removeOwnedFile(path); err != nil {
 			return false, err
 		}
@@ -574,6 +624,7 @@ func ApplyOpenClash(c *Config, runtime string) (M, error) {
 	fakePath := filepath.Join(customDir, "openclash_custom_fake_filter.list")
 	rulesPath := filepath.Join(customDir, "openclash_custom_rules.list")
 	overwritePath := filepath.Join(customDir, "openclash_custom_overwrite.sh")
+	firewallRulesPath := filepath.Join(customDir, "openclash_custom_firewall_rules.sh")
 
 	type filePlan struct {
 		path     string
@@ -636,6 +687,13 @@ func ApplyOpenClash(c *Config, runtime string) (M, error) {
 	if syncOverwrite {
 		if err := prepareFile(overwritePath, 0755, true, shellSyntaxCheck, func(existing string) (string, error) {
 			return renderOpenClashOverwriteScript(existing, campusServer, enforceBootstrap, stripGeositeCN)
+		}); err != nil {
+			return nil, err
+		}
+	}
+	if syncLists || (syncOverwrite && Exists(firewallRulesPath)) {
+		if err := prepareFile(firewallRulesPath, 0755, false, shellSyntaxCheck, func(existing string) (string, error) {
+			return renderOpenClashFirewallRulesScript(existing)
 		}); err != nil {
 			return nil, err
 		}
@@ -966,17 +1024,29 @@ func InspectOpenClash(c *Config) M {
 			overwriteSynced = strings.Contains(string(raw), openclashBeginMarker)
 		}
 	}
+	fwRulesPath := filepath.Join(customDir, "openclash_custom_firewall_rules.sh")
+	fwRulesSynced := false
+	if Exists(fwRulesPath) {
+		if raw, err := os.ReadFile(fwRulesPath); err == nil {
+			fwRulesSynced = strings.Contains(string(raw), openclashBeginMarker)
+		}
+	}
+	overwriteSyncEnabled := boolean(c.DNS, "openclash_overwrite_sync", false)
+	enforceBootstrapDNS := boolean(c.DNS, "openclash_enforce_bootstrap_dns", true)
+	bootstrapMitigated := overwriteSyncEnabled && enforceBootstrapDNS && overwriteSynced
 
 	report := M{
 		"installed":                 false,
 		"sync_enabled":              boolean(c.DNS, "openclash_sync", false),
 		"direct_rules_enabled":      boolean(c.DNS, "openclash_direct_rules", true),
 		"edu_fallback_enabled":      boolean(c.DNS, "openclash_edu_fallback", false),
-		"overwrite_sync_enabled":    boolean(c.DNS, "openclash_overwrite_sync", false),
-		"enforce_bootstrap_dns":     boolean(c.DNS, "openclash_enforce_bootstrap_dns", true),
+		"overwrite_sync_enabled":    overwriteSyncEnabled,
+		"enforce_bootstrap_dns":     enforceBootstrapDNS,
+		"bootstrap_dns_mitigated":   bootstrapMitigated,
 		"strip_geosite_cn":          boolean(c.DNS, "openclash_strip_geosite_cn", false),
 		"overwrite_exists":          overwriteExists,
 		"overwrite_synced":          overwriteSynced,
+		"firewall_rules_synced":     fwRulesSynced,
 		"campus_only":               campusOnly,
 		"custom_name_policy":        "",
 		"custom_fakeip_filter":      "",
@@ -1010,7 +1080,7 @@ func InspectOpenClash(c *Config) M {
 			report["enable_meta_sniffer"] = sniffer
 			pubDNS := detectOpenClashPublicDNSServers(rawUCI, campusServer)
 			report["openclash_public_dns"] = pubDNS
-			if len(pubDNS) > 0 {
+			if len(pubDNS) > 0 && !bootstrapMitigated {
 				warnings = append(warnings, "OpenClash @dns_servers 存在启用的外部公共 DNS（"+strings.Join(pubDNS, ", ")+"），校园网可能阻断或超时；建议关闭或启用终态覆写锁定 Bootstrap DNS")
 			}
 			if boolean(c.DNS, "enabled", false) && !campusOnly {

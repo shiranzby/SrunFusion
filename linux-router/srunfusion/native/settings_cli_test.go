@@ -108,6 +108,7 @@ func TestSettingsCLIWorkflowsMatchPython(t *testing.T) {
 		"routing_wireless_weight":     4,
 		"ipv6_mode":                   "auto",
 		"ipv6_configure_lan":          true,
+		"ipv6_allow_all":              true,
 		"lan_interface":               "br-lan",
 		"lan_uci_section":             "lan",
 		"ula_prefix":                  "fd71:7171:1::/64",
@@ -128,6 +129,43 @@ func TestSettingsCLIWorkflowsMatchPython(t *testing.T) {
 	}
 	if int(number(cfg2.Routing, "wireless_weight", 0)) != 4 || len(stringList(cfg2.Time["sources"])) != 3 {
 		t.Fatalf("routing/time mismatch: routing=%+v time=%+v", cfg2.Routing, cfg2.Time)
+	}
+	if !boolean(cfg2.IPv6, "allow_all", false) {
+		t.Fatalf("ipv6 allow_all not persisted: %+v", cfg2.IPv6)
+	}
+
+	// Master IPv6 off disables ipv6.mode and all wired profile ipv6_enabled; re-enabling restores mode & profiles.
+	offPayload, _ := json.Marshal(M{"ipv6_enabled": false})
+	if err := runPreferencesSave(pppoePath, bytes.NewReader(offPayload)); err != nil {
+		t.Fatal(err)
+	}
+	cfgOff, err := LoadConfig(pppoePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text(cfgOff.IPv6, "mode", "") != "off" || boolean(cfgOff.IPv6, "enabled", true) {
+		t.Fatalf("master IPv6 off did not disable mode: %+v", cfgOff.IPv6)
+	}
+	for _, p := range cfgOff.Profiles {
+		if p.IPv6Enabled {
+			t.Fatalf("master IPv6 off left profile %s ipv6_enabled=true", p.ID)
+		}
+	}
+	onPayload, _ := json.Marshal(M{"ipv6_enabled": true})
+	if err := runPreferencesSave(pppoePath, bytes.NewReader(onPayload)); err != nil {
+		t.Fatal(err)
+	}
+	cfgOn, err := LoadConfig(pppoePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text(cfgOn.IPv6, "mode", "") != "auto" || !boolean(cfgOn.IPv6, "enabled", false) {
+		t.Fatalf("master IPv6 on did not restore preferred mode: %+v", cfgOn.IPv6)
+	}
+	for _, p := range cfgOn.Profiles {
+		if !p.IPv6Enabled {
+			t.Fatalf("master IPv6 on did not re-enable profile %s ipv6_enabled", p.ID)
+		}
 	}
 
 	// 4. wifi-credential-save with pppoe_profile clears password in wifi.json and resolves at runtime.

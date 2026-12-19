@@ -522,3 +522,73 @@ func TestNativeReconcileFirewallSignalChecksProcIdentity(t *testing.T) {
 		t.Fatalf("failed to signal live srunfusion daemon: state=%s signaled=%d", got, signaled)
 	}
 }
+
+func TestNativeNetworkNormalizesOpenClashUnmasked0x162WhenCoexistenceEnabled(t *testing.T) {
+	k := newNativeKernel(t)
+	k.Rules = "0: from all lookup local\n12008: from all fwmark 0x162 lookup 354\n32766: from all lookup main\n"
+	rulesV6 := "0: from all lookup local\n12009: from all fwmark 0x162 lookup 354\n32766: from all lookup main\n"
+	baseRun := RunCommand
+	RunCommand = func(args []string, input string) (string, error) {
+		key := strings.Join(args, " ")
+		switch key {
+		case "ip -6 rule show":
+			k.Calls = append(k.Calls, append([]string{}, args...))
+			return rulesV6, nil
+		case "ip -4 rule del pref 12008 fwmark 0x162 lookup 354":
+			k.Calls = append(k.Calls, append([]string{}, args...))
+			k.Rules = strings.ReplaceAll(k.Rules, "12008: from all fwmark 0x162 lookup 354\n", "")
+			return "", nil
+		case "ip -4 rule add pref 12008 fwmark 0x162/0xffff lookup 354":
+			k.Calls = append(k.Calls, append([]string{}, args...))
+			k.Rules += "12008: from all fwmark 0x162/0xffff lookup 354\n"
+			return "", nil
+		case "ip -6 rule del pref 12009 fwmark 0x162 lookup 354":
+			k.Calls = append(k.Calls, append([]string{}, args...))
+			rulesV6 = strings.ReplaceAll(rulesV6, "12009: from all fwmark 0x162 lookup 354\n", "")
+			return "", nil
+		case "ip -6 rule add pref 12009 fwmark 0x162/0xffff lookup 354":
+			k.Calls = append(k.Calls, append([]string{}, args...))
+			rulesV6 += "12009: from all fwmark 0x162/0xffff lookup 354\n"
+			return "", nil
+		}
+		return baseRun(args, input)
+	}
+
+	c := DefaultConfig()
+	c.Routing = M{
+		"enabled":           true,
+		"backend":           "iptables",
+		"passthrough_marks": []string{"0x162/0xffff"},
+	}
+	c.DNS["openclash_sync"] = true
+
+	if _, err := NewNetworkManager(c, t.TempDir()).Apply(netSessions(), true); err != nil {
+		t.Fatalf("expected OpenClash 0x162 live normalization to succeed, got: %v", err)
+	}
+	if strings.Contains(k.Rules, "fwmark 0x162 lookup 354") || !strings.Contains(k.Rules, "12008: from all fwmark 0x162/0xffff lookup 354") {
+		t.Fatalf("IPv4 OpenClash rule was not normalized: %q", k.Rules)
+	}
+	if strings.Contains(rulesV6, "fwmark 0x162 lookup 354") || !strings.Contains(rulesV6, "12009: from all fwmark 0x162/0xffff lookup 354") {
+		t.Fatalf("IPv6 OpenClash rule was not normalized: %q", rulesV6)
+	}
+
+	// Without OpenClash coexistence enabled, unmasked 0x162 must still be rejected without mutation.
+	k2 := newNativeKernel(t)
+	k2.Rules = "12008: from all fwmark 0x162 lookup 354\n"
+	c2 := DefaultConfig()
+	c2.Routing = M{
+		"enabled":           true,
+		"backend":           "iptables",
+		"passthrough_marks": []string{"0x162/0xffff"},
+	}
+	c2.DNS["openclash_sync"] = false
+	c2.DNS["openclash_overwrite_sync"] = false
+	if _, err := NewNetworkManager(c2, t.TempDir()).Apply(netSessions(), true); err == nil {
+		t.Fatal("expected unmasked 0x162 to be rejected when OpenClash sync is disabled")
+	}
+	for _, call := range k2.Calls {
+		if indexOf(call, "del") >= 0 || indexOf(call, "add") >= 0 {
+			t.Fatalf("mutated rules when OpenClash sync is disabled: %v", call)
+		}
+	}
+}

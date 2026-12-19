@@ -368,6 +368,38 @@ class OpenClashCoexistenceTests(unittest.TestCase):
         warnings_text = "\n".join(report["warnings"])
         for want in ("114.114.114.114", "geosite:cn", "TurboACC", "mosdns, shadowsocksr"):
             self.assertIn(want, warnings_text)
+        self.assertTrue(report["bootstrap_dns_mitigated"])
+        self.assertNotIn("OpenClash @dns_servers", warnings_text)
+
+        # Without synced overwrite, @dns_servers warning is emitted.
+        (self.custom_dir / "openclash_custom_overwrite.sh").unlink()
+        report_unmitigated = inspect_openclash(cfg, runner=uci)
+        self.assertFalse(report_unmitigated["bootstrap_dns_mitigated"])
+        self.assertIn("OpenClash @dns_servers", "\n".join(report_unmitigated["warnings"]))
+
+    def test_sync_normalizes_fwmark_in_custom_firewall_rules_and_cleans_up(self):
+        fw_path = self.custom_dir / "openclash_custom_firewall_rules.sh"
+        orig = "#!/bin/sh\necho user-fw >/dev/null\nexit 0\n"
+        fw_path.write_text(orig, encoding="utf-8")
+        uci = FakeOpenClashUCI(installed=True, section="config", values={})
+        cfg = {
+            "dns": {
+                "openclash_sync": True,
+                "campus_server": "10.1.1.1",
+                "campus_domains": ["nchu.edu.cn"],
+                "openclash_dir": str(self.custom_dir),
+            }
+        }
+        mgr = OpenClashManager(cfg, str(self.runtime), runner=uci)
+        res = mgr.apply()
+        self.assertEqual(res["state"], "applied")
+        body = fw_path.read_text(encoding="utf-8")
+        self.assertIn("echo user-fw >/dev/null", body)
+        self.assertIn("fwmark 0x162/0xffff lookup 354", body)
+        self.assertLess(body.index(END_MARKER), body.rindex("exit 0"))
+        self.assertTrue(inspect_openclash(cfg, runner=uci)["firewall_rules_synced"])
+        mgr.cleanup()
+        self.assertEqual(fw_path.read_text(encoding="utf-8"), orig)
 
 
 if __name__ == "__main__":

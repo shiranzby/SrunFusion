@@ -252,3 +252,26 @@ func TestResolveProfilePhysicalInterfaceSupportsAutoAndOverride(t *testing.T) {
 		t.Fatalf("got %q want usb0 (skipping wifi0)", got)
 	}
 }
+
+func TestPPPStartCreatesMissingPPPDPidDir(t *testing.T) {
+	pidDir := filepath.Join(t.TempDir(), "pppd")
+	orig := pppdPidDir
+	pppdPidDir = pidDir
+	t.Cleanup(func() { pppdPidDir = orig })
+
+	p := NewPPPSession(testProfile("primary", 20), "eth0", t.TempDir(), "s4")
+	p.discover = func() (string, string, error) { return "/usr/sbin/pppd", "/usr/lib/pppd/2.5.2/rp-pppoe.so", nil }
+	p.exists = func(path string) bool { return path == "/sys/class/net/eth0" }
+	p.command = func(...string) (string, error) { return "", nil }
+	p.sleep = func(time.Duration) {}
+	var existedAtSpawn bool
+	p.spawn = func(string, []string) (*os.Process, error) {
+		info, err := os.Stat(pidDir)
+		existedAtSpawn = err == nil && info.IsDir()
+		return nil, errors.New("stop after spawn check")
+	}
+	_ = p.Start()
+	if !existedAtSpawn {
+		t.Fatalf("expected %s to exist before spawning pppd", pidDir)
+	}
+}

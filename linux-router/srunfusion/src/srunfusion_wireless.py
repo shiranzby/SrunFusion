@@ -3,10 +3,12 @@ from getpass import getpass
 import json
 import os
 import re
+import secrets
 from shlex import quote
 import signal
 import shutil
 import socket
+import stat
 import subprocess
 from tempfile import NamedTemporaryFile
 from threading import Event
@@ -285,13 +287,14 @@ def normalize_wifi_config(data):
         'ipv6_enabled': True,
         'reconnect_enabled': True,
         'channel_strict': False,
+        'allow_shared_radio': False,
         'resource_url': 'http://web.nchu.edu.cn/', 'resource_marker': '',
         'reconnect_delay': _DEFAULT_RECONNECT_DELAY,
         'failure_cooldown': _DEFAULT_FAILURE_COOLDOWN,
         'dhcp_timeout': _DEFAULT_DHCP_TIMEOUT,
     }.items():
         value = data.get(key, default)
-        if key in ('reconnect_enabled', 'ipv6_enabled', 'channel_strict'):
+        if key in ('reconnect_enabled', 'ipv6_enabled', 'channel_strict', 'allow_shared_radio'):
             if not isinstance(value, bool):
                 raise ValueError('无线布尔配置格式错误: ' + key)
             config[key] = value
@@ -755,13 +758,76 @@ def _system_command(args):
     return result.stdout
 
 
+def _prepare_wpa_client_socket(local_path, target_stat, euid=None, egid=None, chown=None, chmod=os.chmod):
+    target_uid = getattr(target_stat, 'st_uid', None)
+    target_gid = getattr(target_stat, 'st_gid', None)
+    if euid is None:
+        euid = os.geteuid() if hasattr(os, 'geteuid') else None
+    if egid is None:
+        egid = os.getegid() if hasattr(os, 'getegid') else None
+    if chown is None:
+        chown = getattr(os, 'chown', None)
+    if (target_uid is not None and target_gid is not None
+            and euid is not None and egid is not None
+            and (target_uid != euid or target_gid != egid)):
+        if callable(chown):
+            try:
+                chown(local_path, target_uid, target_gid)
+                chmod(local_path, 0o600)
+                return
+            except OSError:
+                pass
+        chmod(local_path, 0o666)
+        return
+    chmod(local_path, 0o600)
+
+
+def _wpa_ctrl_socket(ctrl_dir, iface, args):
+    if not iface or not args or not hasattr(socket, 'AF_UNIX'):
+        raise StationError('wpa_control_unavailable')
+    if not ctrl_dir:
+        sock_path = os.path.join('/var/run/wpa_supplicant', iface)
+    else:
+        try:
+            st = os.stat(ctrl_dir)
+            sock_path = ctrl_dir if stat.S_ISSOCK(st.st_mode) else os.path.join(ctrl_dir, iface)
+        except OSError:
+            sock_path = os.path.join(ctrl_dir, iface)
+    try:
+        target_stat = os.stat(sock_path)
+        if not stat.S_ISSOCK(target_stat.st_mode):
+            raise StationError('wpa_control_unavailable')
+    except OSError:
+        raise StationError('wpa_control_unavailable') from None
+    local_path = os.path.join('/tmp', 'sf-wpa-%d-%s.sock' % (os.getpid(), secrets.token_hex(4)))
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    try:
+        sock.settimeout(2.0)
+        sock.bind(local_path)
+        _prepare_wpa_client_socket(local_path, target_stat)
+        sock.connect(sock_path)
+        payload = ' '.join([args[0].upper()] + list(args[1:]))
+        sock.sendall(payload.encode('utf-8'))
+        data = sock.recv(16384)
+        return data.decode('utf-8', 'replace').rstrip('\r\n')
+    except OSError:
+        raise StationError('wpa_control_unavailable') from None
+    finally:
+        sock.close()
+        try:
+            os.unlink(local_path)
+        except OSError:
+            pass
+
+
 class LinuxStation:
     def __init__(self, config, run=_system_command, ifindex=socket.if_nametoindex,
                  pause=time.sleep, popen=subprocess.Popen, which=shutil.which,
                  monotonic=time.monotonic, dhcp_runtime=_DHCP_RUNTIME, *,
-                 sys_class='/sys/class/net'):
+                 sys_class='/sys/class/net', wpa_ctrl=_wpa_ctrl_socket):
         self.config = config
         self.run = run
+        self.wpa_ctrl = wpa_ctrl
         self.ifindex = ifindex
         self.pause = pause
         self.popen = popen
@@ -771,6 +837,7 @@ class LinuxStation:
         self.index = 0
         self.profile = ''
         self.control_dir = ''
+        self.passive_control = False
         self.original_pin = ''
         self.pin = ''
         self.sticky_pin = ''
@@ -1091,7 +1158,7 @@ class LinuxStation:
                 current_phy.append(line.split(maxsplit=1)[1])
         if interface not in current_phy:
             raise StationError('station_interface_unavailable')
-        if current_phy != [interface]:
+        if not self.config.get('allow_shared_radio', False) and current_phy != [interface]:
             siblings = [name for name in current_phy if name != interface]
             if len(siblings) != 1 or not self._is_qsdk_parent(interface, siblings[0]):
                 raise StationError('radio_shared_with_other_interface')
@@ -1116,6 +1183,11 @@ class LinuxStation:
             return False
 
     def _wpa(self, *args):
+        if self.wpa_ctrl is not None:
+            try:
+                return self.wpa_ctrl(self.control_dir, self.interface, list(args)).rstrip('\r\n')
+            except StationError:
+                pass
         command = ['wpa_cli', '-i', self.interface]
         if self.control_dir:
             command.extend(('-p', self.control_dir))
@@ -1124,19 +1196,26 @@ class LinuxStation:
     def _find_control(self):
         hyphen_directory = '/var/run/wpa_supplicant-' + self.interface
         nested_directory = '/var/run/wpa_supplicant/' + self.interface
+        default_directory = '/var/run/wpa_supplicant'
         owned_ctrl = os.path.join(self.runtime, 'ctrl') if self.owned_supplicant is not None and self.runtime else None
         if self.config['network']:
-            candidates = (nested_directory, hyphen_directory, '')
+            candidates = (nested_directory, default_directory, hyphen_directory, '')
         elif owned_ctrl:
-            candidates = (owned_ctrl, '', nested_directory, hyphen_directory)
+            candidates = (owned_ctrl, '', default_directory, nested_directory, hyphen_directory)
         else:
-            candidates = ('', nested_directory, hyphen_directory)
+            candidates = ('', default_directory, nested_directory, hyphen_directory)
         previous = self.control_dir
+        missing_error = None
         for candidate in candidates:
             self.control_dir = candidate
-            if self._control_ready():
-                return
+            try:
+                if self._control_ready():
+                    return
+            except StationError as error:
+                missing_error = error
         self.control_dir = previous
+        if missing_error is not None:
+            raise missing_error
         raise StationError('wpa_control_unavailable')
 
     def _control_ready(self):
@@ -1154,11 +1233,17 @@ class LinuxStation:
         self.scan_started_at = None
         self.scan_baseline = None
         self.external_supplicant = False
+        self.passive_control = False
         try:
             self._find_control()
             if not self.config['network']:
                 self.external_supplicant = True
         except StationError as error:
+            if self.config['network'] and str(error) in ('wpa_control_unavailable', 'missing_wpa_cli'):
+                self.passive_control = True
+                self.profile = 'passive'
+                self.original_pin = self.pin = self.sticky_pin = ''
+                return
             if self.config['network'] or str(error) != 'wpa_control_unavailable':
                 raise
             self._start_linux_supplicant()
@@ -1184,6 +1269,16 @@ class LinuxStation:
         return row[0], normalize_bssid(row[2])
 
     def _verify_profile(self):
+        if self.passive_control:
+            try:
+                self._find_control()
+                profile, pin = self._profile_state()
+                self.passive_control = False
+                self.profile = profile
+                self.original_pin = self.pin = self.sticky_pin = pin
+            except StationError:
+                pass
+            return
         profile, pin = self._profile_state()
         if profile != self.profile:
             self.profile = ''
@@ -1215,22 +1310,32 @@ class LinuxStation:
             raise StationError('association_observation_pending')
         if not link or link.get('ssid') != self.config['ssid']:
             return interface, None, {}
-        try:
-            status = self._wpa('status')
-        except StationError:
-            self._find_control()
-            status = self._wpa('status')
-        supplicant = dict(line.split('=', 1) for line in status.splitlines() if '=' in line)
-        if supplicant.get('id', self.profile) != self.profile:
-            # An external reload may have reassigned the profile number.
-            self._select(interface, index)
-        if (supplicant.get('wpa_state') != 'COMPLETED' or supplicant.get('id') != self.profile
-                or normalize_bssid(supplicant.get('bssid')) != link['bssid']):
-            raise StationError('association_observation_pending')
+        if not self.passive_control:
+            try:
+                status = self._wpa('status')
+            except StationError:
+                try:
+                    self._find_control()
+                    status = self._wpa('status')
+                except StationError as error:
+                    if self.config['network'] and str(error) in ('wpa_control_unavailable', 'missing_wpa_cli'):
+                        self.passive_control = True
+                        self.profile = 'passive'
+                    else:
+                        raise
+            if not self.passive_control:
+                supplicant = dict(line.split('=', 1) for line in status.splitlines() if '=' in line)
+                if supplicant.get('id', self.profile) != self.profile:
+                    # An external reload may have reassigned the profile number.
+                    self._select(interface, index)
+                if not self.passive_control and (supplicant.get('wpa_state') != 'COMPLETED' or supplicant.get('id') != self.profile
+                        or normalize_bssid(supplicant.get('bssid')) != link['bssid']):
+                    raise StationError('association_observation_pending')
         link.update(interface=interface, ifindex=index)
         if net is not None:
             if not net.get('up') or net.get('l3_device') != interface:
-                self.ipv6_status = _ipv6_snapshot(net)
+                self.ipv6_status = _ipv6_snapshot(net) if self.config.get('ipv6_enabled', True) \
+                    else _ipv6_snapshot(None)
                 return interface, link, {}
             rows = net.get('ipv4-address', [])
             ipv4 = rows[0].get('address', '') if rows else ''
@@ -1292,6 +1397,8 @@ class LinuxStation:
 
     def candidates(self):
         self._verify_profile()
+        if self.passive_control:
+            return []
         items = []
         for line in self._wpa('scan_results').splitlines()[1:]:
             row = line.split('\t', 4)
@@ -1307,6 +1414,8 @@ class LinuxStation:
 
     def scan(self):
         self._verify_profile()
+        if self.passive_control:
+            return
         self._assert_dedicated(self.interface)
         try:
             self.scan_baseline = self._wpa('scan_results')
@@ -1341,6 +1450,8 @@ class LinuxStation:
 
     def pin_ap(self, bssid, reconnect=False, freq=None):
         self._verify_profile()
+        if self.passive_control:
+            return
         if self.original_pin and self.original_pin != bssid:
             raise StationError('station_has_fixed_bssid')
         # Do not enable or reconfigure any other wireless profile or network device.

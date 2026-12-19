@@ -260,10 +260,66 @@ type NetworkManager struct {
 func NewNetworkManager(c *Config, runtime string) *NetworkManager {
 	return &NetworkManager{c, runtime, newResourceOwner(filepath.Join(runtime, "network.json"))}
 }
+var openclashUnmasked0x162Re = regexp.MustCompile(`(?i)^([0-9]+):\s+from\s+all\s+fwmark\s+0x0*162(?:/0x0*ffffffff)?\s+lookup\s+354(?:\s|$)`)
+var openclashMasked0x162Re = regexp.MustCompile(`(?i)\bfwmark\s+0x0*162/0x0*ffff\s+lookup\s+354(?:\s|$)`)
+
+func hasPassthroughMark(routing M, wantVal, wantMask uint32) bool {
+	marks, err := parsePassthroughMarks(routing)
+	if err != nil {
+		return false
+	}
+	for _, m := range marks {
+		if m.Value == (wantVal&wantMask) && m.Mask == wantMask {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeOpenClashUnmaskedFwmark(c *Config, rulesV4 string) bool {
+	if c == nil || (!boolean(c.DNS, "openclash_sync", false) && !boolean(c.DNS, "openclash_overwrite_sync", false)) {
+		return false
+	}
+	if !hasPassthroughMark(c.Routing, 0x162, 0xffff) {
+		return false
+	}
+	normalizeFamily := func(family, raw string) bool {
+		changed := false
+		hasMasked := openclashMasked0x162Re.MatchString(raw)
+		for _, line := range strings.Split(raw, "\n") {
+			m := openclashUnmasked0x162Re.FindStringSubmatch(strings.TrimSpace(line))
+			if m == nil {
+				continue
+			}
+			pref := m[1]
+			if _, err := Run("ip", family, "rule", "del", "pref", pref, "fwmark", "0x162", "lookup", "354"); err != nil {
+				_, _ = Run("ip", family, "rule", "del", "fwmark", "0x162", "lookup", "354")
+			}
+			if !hasMasked {
+				if _, err := Run("ip", family, "rule", "add", "pref", pref, "fwmark", "0x162/0xffff", "lookup", "354"); err == nil {
+					hasMasked = true
+				}
+			}
+			changed = true
+		}
+		return changed
+	}
+	changedV4 := normalizeFamily("-4", rulesV4)
+	if rulesV6, err := Run("ip", "-6", "rule", "show"); err == nil && rulesV6 != "" {
+		normalizeFamily("-6", rulesV6)
+	}
+	return changedV4
+}
+
 func (n *NetworkManager) preflight(sessions []Session, full bool) error {
 	rules, e := Run("ip", "-4", "rule", "show")
 	if e != nil {
 		return e
+	}
+	if full && normalizeOpenClashUnmaskedFwmark(n.Config, rules) {
+		if refreshed, err := Run("ip", "-4", "rule", "show"); err == nil {
+			rules = refreshed
+		}
 	}
 	routes, e := Run("ip", "-4", "route", "show", "table", "all")
 	if e != nil {

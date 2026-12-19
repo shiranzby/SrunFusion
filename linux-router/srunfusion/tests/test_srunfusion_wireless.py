@@ -1016,3 +1016,81 @@ class PlainLinuxStationTest(unittest.TestCase):
             saved = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(saved["interface"], "wlan2g")
             self.assertEqual(saved["network"], "campus_2g")
+
+    def test_netifd_passive_fallback_without_wpa_cli_and_shared_radio_opt_in(self):
+        def fake_run(argv):
+            if argv[0] == "wpa_cli":
+                raise StationError("missing_wpa_cli")
+            joined = " ".join(argv)
+            if joined == "ubus call network.interface.srun_wifi status":
+                return json.dumps({
+                    "up": True, "proto": "dhcp", "device": "wlan0", "l3_device": "wlan0",
+                    "ipv4-address": [{"address": "10.86.192.70", "mask": 20}],
+                    "route": [{"target": "0.0.0.0", "mask": 0, "nexthop": "10.86.192.1"}],
+                })
+            if joined == "ubus call network.wireless status":
+                return json.dumps({
+                    "radio0": {"interfaces": [{"ifname": "wlan0", "config": {
+                        "mode": "sta", "ssid": SSID, "network": ["srun_wifi"],
+                    }}]}
+                })
+            if joined == "iw dev":
+                return "phy#0\n\tInterface wlan0-ap\n\t\ttype AP\n\tInterface wlan0\n\t\ttype managed\n"
+            if joined == "iw dev wlan0 info":
+                return "Interface wlan0\n\ttype managed\n"
+            if joined == "iw dev wlan0 link":
+                return "Connected to 62:82:3d:6e:83:d7 (on wlan0)\n\tSSID: NCHU_Wireless\n\tfreq: 5765\n\tsignal: -75 dBm\n"
+            raise StationError("unexpected_" + argv[0])
+
+        cfg = normalize_wifi_config({
+            "interface": "wlan0", "network": "srun_wifi", "ssid": SSID,
+            "username": "u", "password": "p",
+            "allow_shared_radio": True, "ipv6_enabled": False,
+        })
+        st = LinuxStation(cfg, run=fake_run, ifindex=lambda _: 7)
+        st.wpa_ctrl = lambda ctrl_dir, iface, args: (_ for _ in ()).throw(StationError("wpa_control_unavailable"))
+        iface, link, lease = st.snapshot()
+        self.assertTrue(st.passive_control)
+        self.assertEqual(iface, "wlan0")
+        self.assertEqual(link["bssid"], "62:82:3d:6e:83:d7")
+        self.assertEqual(lease["ipv4"], "10.86.192.70")
+        self.assertEqual(lease["gateway"], "10.86.192.1")
+
+    def test_prepare_wpa_client_socket_chowns_for_ujail_non_root_owner(self):
+        from srunfusion_wireless import _prepare_wpa_client_socket
+        import types
+
+        # 1. root -> network:network (101:101): chown + 0o600
+        calls = []
+        _prepare_wpa_client_socket(
+            "/tmp/sf.sock",
+            types.SimpleNamespace(st_uid=101, st_gid=101),
+            euid=0, egid=0,
+            chown=lambda p, u, g: calls.append(("chown", u, g)),
+            chmod=lambda p, m: calls.append(("chmod", m)),
+        )
+        self.assertEqual(calls, [("chown", 101, 101), ("chmod", 0o600)])
+
+        # 2. chown permission denied: fallback 0o666
+        calls = []
+        def deny_chown(p, u, g):
+            raise PermissionError("EPERM")
+        _prepare_wpa_client_socket(
+            "/tmp/sf.sock",
+            types.SimpleNamespace(st_uid=101, st_gid=101),
+            euid=1000, egid=1000,
+            chown=deny_chown,
+            chmod=lambda p, m: calls.append(("chmod", m)),
+        )
+        self.assertEqual(calls, [("chmod", 0o666)])
+
+        # 3. same uid/gid: 0o600 without chown
+        calls = []
+        _prepare_wpa_client_socket(
+            "/tmp/sf.sock",
+            types.SimpleNamespace(st_uid=0, st_gid=0),
+            euid=0, egid=0,
+            chown=lambda p, u, g: calls.append(("chown", u, g)),
+            chmod=lambda p, m: calls.append(("chmod", m)),
+        )
+        self.assertEqual(calls, [("chmod", 0o600)])

@@ -87,6 +87,7 @@ func wifiDefaultsMap() M {
 		"ipv6_enabled":       true,
 		"reconnect_enabled":  true,
 		"channel_strict":     false,
+		"allow_shared_radio": false,
 		"resource_url":       "http://web.nchu.edu.cn/",
 		"resource_marker":    "",
 		"reconnect_delay":    DefaultReconnectDelay,
@@ -116,7 +117,7 @@ func NormalizeWifiConfig(data M) (M, error) {
 			raw = def
 		}
 		switch key {
-		case "reconnect_enabled", "ipv6_enabled", "channel_strict":
+		case "reconnect_enabled", "ipv6_enabled", "channel_strict", "allow_shared_radio":
 			b, ok := raw.(bool)
 			if !ok {
 				return nil, errors.New("无线布尔配置格式错误: " + key)
@@ -415,8 +416,11 @@ func ProbeSSIDVisibility(interfaces []string, ssid string, run CmdRunner) map[st
 				}
 			}
 		}
-		for _, ctrlDir := range []string{"/var/run/wpa_supplicant-" + ifname, "/var/run/wpa_supplicant/" + ifname} {
-			scanOut, err := run([]string{"wpa_cli", "-p", ctrlDir, "-i", ifname, "scan_results"})
+		for _, ctrlDir := range []string{"/var/run/wpa_supplicant-" + ifname, "/var/run/wpa_supplicant/" + ifname, "/var/run/wpa_supplicant"} {
+			scanOut, err := defaultWpaCtrl(ctrlDir, ifname, []string{"scan_results"})
+			if err != nil {
+				scanOut, err = run([]string{"wpa_cli", "-p", ctrlDir, "-i", ifname, "scan_results"})
+			}
 			if err != nil {
 				continue
 			}
@@ -1154,6 +1158,7 @@ func (p *osTrackedProc) TerminateWait(timeout time.Duration) {
 type LinuxStation struct {
 	Config             M
 	RunCmd             CmdRunner
+	WpaCtrlFn          func(ctrlDir, iface string, args []string) (string, error)
 	IfIndexFn          func(string) (int, error)
 	PauseFn            func(time.Duration)
 	StartProcFn        func([]string) (trackedProcess, error)
@@ -1166,6 +1171,7 @@ type LinuxStation struct {
 	Index              int
 	Profile            string
 	ControlDir         string
+	PassiveControl     bool
 	OriginalPin        string
 	Pin                string
 	StickyPin          string
@@ -1187,8 +1193,9 @@ type LinuxStation struct {
 func NewLinuxStation(config M) *LinuxStation {
 	_, freqs, _ := ParsePreferredChannels(text(config, "preferred_channel", ""))
 	return &LinuxStation{
-		Config: config,
-		RunCmd: systemStationCmd,
+		Config:    config,
+		RunCmd:    systemStationCmd,
+		WpaCtrlFn: defaultWpaCtrl,
 		IfIndexFn: func(name string) (int, error) {
 			raw, err := os.ReadFile(filepath.Join("/sys/class/net", name, "ifindex"))
 			if err == nil {
@@ -1667,7 +1674,7 @@ func (s *LinuxStation) assertDedicated(iface string) error {
 	if !contains(currentPhy, iface) {
 		return StationError("station_interface_unavailable")
 	}
-	if len(currentPhy) != 1 || currentPhy[0] != iface {
+	if !boolean(s.Config, "allow_shared_radio", false) && (len(currentPhy) != 1 || currentPhy[0] != iface) {
 		var siblings []string
 		for _, name := range currentPhy {
 			if name != iface {
@@ -1689,6 +1696,11 @@ func (s *LinuxStation) assertDedicated(iface string) error {
 }
 
 func (s *LinuxStation) wpa(args ...string) (string, error) {
+	if s.WpaCtrlFn != nil {
+		if out, err := s.WpaCtrlFn(s.ControlDir, s.Interface, args); err == nil {
+			return strings.TrimRight(out, "\r\n"), nil
+		}
+	}
 	cmd := []string{"wpa_cli", "-i", s.Interface}
 	if s.ControlDir != "" {
 		cmd = append(cmd, "-p", s.ControlDir)
@@ -1715,26 +1727,32 @@ func (s *LinuxStation) controlReady() (bool, error) {
 func (s *LinuxStation) findControl() error {
 	hyphenDir := "/var/run/wpa_supplicant-" + s.Interface
 	nestedDir := "/var/run/wpa_supplicant/" + s.Interface
+	defaultDir := "/var/run/wpa_supplicant"
 	var candidates []string
 	if text(s.Config, "network", "") != "" {
-		candidates = []string{nestedDir, hyphenDir, ""}
+		candidates = []string{nestedDir, defaultDir, hyphenDir, ""}
 	} else if s.OwnedSupplicant != nil && s.Runtime != "" {
-		candidates = []string{filepath.Join(s.Runtime, "ctrl"), "", nestedDir, hyphenDir}
+		candidates = []string{filepath.Join(s.Runtime, "ctrl"), "", defaultDir, nestedDir, hyphenDir}
 	} else {
-		candidates = []string{"", nestedDir, hyphenDir}
+		candidates = []string{"", defaultDir, nestedDir, hyphenDir}
 	}
 	prev := s.ControlDir
+	var missingErr error
 	for _, cand := range candidates {
 		s.ControlDir = cand
 		ok, err := s.controlReady()
 		if err != nil {
-			return err
+			missingErr = err
+			continue
 		}
 		if ok {
 			return nil
 		}
 	}
 	s.ControlDir = prev
+	if missingErr != nil {
+		return missingErr
+	}
 	return StationError("wpa_control_unavailable")
 }
 
@@ -1789,8 +1807,17 @@ func (s *LinuxStation) selectInterface(iface string, index int) error {
 	s.ScanBaseline = ""
 	s.HasScanBaseline = false
 	s.ExternalSupplicant = false
+	s.PassiveControl = false
 	err := s.findControl()
 	if err != nil {
+		if text(s.Config, "network", "") != "" && (err.Error() == "wpa_control_unavailable" || err.Error() == "missing_wpa_cli") {
+			s.PassiveControl = true
+			s.Profile = "passive"
+			s.OriginalPin = ""
+			s.Pin = ""
+			s.StickyPin = ""
+			return nil
+		}
 		if text(s.Config, "network", "") != "" || err.Error() != "wpa_control_unavailable" {
 			return err
 		}
@@ -1812,6 +1839,18 @@ func (s *LinuxStation) selectInterface(iface string, index int) error {
 }
 
 func (s *LinuxStation) verifyProfile() error {
+	if s.PassiveControl {
+		if err := s.findControl(); err == nil {
+			if prof, pin, perr := s.profileState(); perr == nil {
+				s.PassiveControl = false
+				s.Profile = prof
+				s.OriginalPin = pin
+				s.Pin = pin
+				s.StickyPin = pin
+			}
+		}
+		return nil
+	}
 	prof, pin, err := s.profileState()
 	if err != nil {
 		return err
@@ -1874,24 +1913,34 @@ func (s *LinuxStation) Snapshot() (string, *LinkInfo, LeaseInfo, error) {
 	if link == nil || link.SSID != text(s.Config, "ssid", "") {
 		return iface, nil, LeaseInfo{}, nil
 	}
-	statusText, err := s.wpa("status")
-	if err != nil {
-		if err := s.findControl(); err != nil {
-			return "", nil, LeaseInfo{}, err
-		}
-		statusText, err = s.wpa("status")
+	if !s.PassiveControl {
+		statusText, err := s.wpa("status")
 		if err != nil {
-			return "", nil, LeaseInfo{}, err
+			if err := s.findControl(); err != nil {
+				if text(s.Config, "network", "") != "" && (err.Error() == "wpa_control_unavailable" || err.Error() == "missing_wpa_cli") {
+					s.PassiveControl = true
+					s.Profile = "passive"
+				} else {
+					return "", nil, LeaseInfo{}, err
+				}
+			} else {
+				statusText, err = s.wpa("status")
+				if err != nil {
+					return "", nil, LeaseInfo{}, err
+				}
+			}
 		}
-	}
-	sup := parseKVStatus(statusText)
-	if id, ok := sup["id"]; ok && id != s.Profile {
-		if err := s.selectInterface(iface, index); err != nil {
-			return "", nil, LeaseInfo{}, err
+		if !s.PassiveControl {
+			sup := parseKVStatus(statusText)
+			if id, ok := sup["id"]; ok && id != s.Profile {
+				if err := s.selectInterface(iface, index); err != nil {
+					return "", nil, LeaseInfo{}, err
+				}
+			}
+			if !s.PassiveControl && (sup["wpa_state"] != "COMPLETED" || sup["id"] != s.Profile || NormalizeBSSID(sup["bssid"]) != link.BSSID) {
+				return "", nil, LeaseInfo{}, StationError("association_observation_pending")
+			}
 		}
-	}
-	if sup["wpa_state"] != "COMPLETED" || sup["id"] != s.Profile || NormalizeBSSID(sup["bssid"]) != link.BSSID {
-		return "", nil, LeaseInfo{}, StationError("association_observation_pending")
 	}
 	link.Interface = iface
 	link.IfIndex = index
@@ -1900,7 +1949,11 @@ func (s *LinuxStation) Snapshot() (string, *LinkInfo, LeaseInfo, error) {
 	ipv6Enabled := boolean(s.Config, "ipv6_enabled", true)
 	if netMap != nil {
 		if !boolean(netMap, "up", false) || text(netMap, "l3_device", "") != iface {
-			s.IPv6Status = wifiIPv6Snapshot(netMap)
+			if ipv6Enabled {
+				s.IPv6Status = wifiIPv6Snapshot(netMap)
+			} else {
+				s.IPv6Status = wifiIPv6Snapshot(nil)
+			}
 			return iface, link, LeaseInfo{}, nil
 		}
 		rows := objectList(netMap["ipv4-address"])
@@ -2010,6 +2063,9 @@ func (s *LinuxStation) Candidates() ([]ScanCandidate, error) {
 	if err := s.verifyProfile(); err != nil {
 		return nil, err
 	}
+	if s.PassiveControl {
+		return nil, nil
+	}
 	out, err := s.wpa("scan_results")
 	if err != nil {
 		return nil, err
@@ -2044,6 +2100,9 @@ func (s *LinuxStation) Candidates() ([]ScanCandidate, error) {
 func (s *LinuxStation) Scan() error {
 	if err := s.verifyProfile(); err != nil {
 		return err
+	}
+	if s.PassiveControl {
+		return nil
 	}
 	if err := s.assertDedicated(s.Interface); err != nil {
 		return err
@@ -2103,6 +2162,9 @@ func (s *LinuxStation) ScanReady() bool {
 func (s *LinuxStation) PinAP(bssid string, reconnect bool, freq int) error {
 	if err := s.verifyProfile(); err != nil {
 		return err
+	}
+	if s.PassiveControl {
+		return nil
 	}
 	if s.OriginalPin != "" && s.OriginalPin != bssid {
 		return StationError("station_has_fixed_bssid")

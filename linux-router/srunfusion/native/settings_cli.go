@@ -577,6 +577,35 @@ func runPreferencesSave(path string, r io.Reader) error {
 		}
 		mode = s
 	}
+	if mode != "off" {
+		currentIPv6["preferred_mode"] = mode
+	}
+	if rawEnabled, exists := settings["ipv6_enabled"]; exists {
+		var enabled bool
+		if b, ok := rawEnabled.(bool); ok {
+			enabled = b
+		} else {
+			enabled = rawEnabled != nil
+		}
+		currentIPv6["enabled"] = enabled
+		if !enabled {
+			if prev := text(currentIPv6, "mode", ""); prev != "" && prev != "off" {
+				currentIPv6["preferred_mode"] = prev
+			}
+			mode = "off"
+		} else if mode == "off" {
+			pref := text(currentIPv6, "preferred_mode", "auto")
+			if pref != "auto" && pref != "pd" && pref != "nat66" {
+				pref = "auto"
+			}
+			mode = pref
+		}
+		for i := range c.Profiles {
+			c.Profiles[i].IPv6Enabled = enabled
+		}
+	} else {
+		currentIPv6["enabled"] = mode != "off"
+	}
 	currentIPv6["mode"] = mode
 	confLAN := boolean(currentIPv6, "configure_lan", true)
 	if rawCL, exists := settings["ipv6_configure_lan"]; exists {
@@ -587,6 +616,15 @@ func runPreferencesSave(path string, r io.Reader) error {
 		}
 	}
 	currentIPv6["configure_lan"] = confLAN
+	allowAll := boolean(currentIPv6, "allow_all", false)
+	if rawAA, exists := settings["ipv6_allow_all"]; exists {
+		if b, ok := rawAA.(bool); ok {
+			allowAll = b
+		} else {
+			allowAll = rawAA != nil
+		}
+	}
+	currentIPv6["allow_all"] = allowAll
 
 	for _, pair := range [][2]string{
 		{"lan_interface", "br-lan"},

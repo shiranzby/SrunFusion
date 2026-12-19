@@ -517,8 +517,9 @@ class IPv6ManagerTests(unittest.TestCase):
     def test_nat66_policy_explicitly_selects_owned_table_and_mss_is_scoped(self):
         manager = IPv6Manager({"ipv6": {"mode": "nat66"}}, "/tmp/srunfusion-test", Runner())
         commands = manager.plan([{"id": "a", "interface": "ppp10"}])["commands"]
-        rule = next(command for command in commands if command[:4] == ["ip", "-6", "rule", "add"])
-        self.assertEqual(rule[-2:], ["lookup", IPV6_TABLE])
+        rules = [command for command in commands if command[:4] == ["ip", "-6", "rule", "add"]]
+        self.assertEqual(rules[0][-2:], ["lookup", "main"])
+        self.assertEqual(rules[1][-2:], ["lookup", IPV6_TABLE])
         self.assertTrue(any("TCPMSS" in command and "ppp10" in command for command in commands))
 
     def test_callback_lifetimes_reject_zero_expired_and_wrong_interface(self):
@@ -631,6 +632,37 @@ class IPv6ManagerTests(unittest.TestCase):
             result = manager.apply([])
             self.assertEqual(result["state"], "waiting_upstream")
             self.assertTrue(any(command[-2:] == ["-X", CHAIN] for command in runner.commands))
+
+    def test_nat66_adds_and_cleans_local_return_rule_and_connected_lan_route(self):
+        runner = Runner()
+        with tempfile.TemporaryDirectory() as runtime:
+            manager = IPv6Manager({"ipv6": {"mode": "nat66", "lan_interface": "br-lan"}}, runtime, runner)
+            manager.ensure_upstream = lambda _: {"pid": 1, "state_file": "unused"}
+            result = manager.apply([{"id": "a", "interface": "ppp10"}])
+            self.assertEqual(result["state"], "applied")
+            self.assertIn(["ip", "-6", "route", "replace", "table", IPV6_TABLE, DEFAULT_ULA, "dev", "br-lan"],
+                          runner.commands)
+            self.assertIn(["ip", "-6", "rule", "add", "priority", "10650", "from", DEFAULT_ULA,
+                           "to", DEFAULT_ULA, "lookup", "main"], runner.commands)
+            runner.commands.clear()
+            manager.cleanup()
+            self.assertIn(["ip", "-6", "rule", "del", "priority", "10650", "from", DEFAULT_ULA,
+                           "to", DEFAULT_ULA, "lookup", "main"], runner.commands)
+            self.assertIn(["ip", "-6", "route", "del", "table", IPV6_TABLE, DEFAULT_ULA, "dev", "br-lan"],
+                          runner.commands)
+
+    def test_allow_all_disables_mac_whitelist_and_drop_gate(self):
+        runner = Runner([{"interface": []}])
+        config = {"ipv6": {"mode": "nat66", "lan_interface": "br-lan", "allow_all": True, "devices": []}}
+        plan = IPv6Manager(config, "/tmp/srunfusion-test", runner).plan([
+            {"id": "primary", "interface": "ppp10", "up": True}])
+        self.assertTrue(plan["allow_all"])
+        self.assertFalse(plan["deny_unselected"])
+        forwards = [command for command in plan["commands"]
+                    if command[:3] == ["ip6tables", "-A", "SF_FWD6"]]
+        self.assertIn(["ip6tables", "-A", "SF_FWD6", "-i", "br-lan", "-o", "ppp10",
+                       "-s", DEFAULT_ULA, "-j", "ACCEPT"], forwards)
+        self.assertFalse(any(command[-1] == "DROP" for command in forwards))
 
 
 if __name__ == "__main__":

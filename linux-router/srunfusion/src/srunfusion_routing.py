@@ -251,6 +251,38 @@ class RoutingManager:
     def _mark(cls, session):
         return "0x%08x/%s" % ((session["unit"] + 1) << 16, cls.MARK_MASK)
 
+    def _normalize_openclash_unmasked_fwmark(self, rules_v4):
+        if not (self.dns_options.get("openclash_sync") or self.dns_options.get("openclash_overwrite_sync")):
+            return False
+        if "0x162/0xffff" not in self.passthrough_marks:
+            return False
+        unmasked_re = re.compile(r"^([0-9]+):\s+from\s+all\s+fwmark\s+0x0*162(?:/0x0*ffffffff)?\s+lookup\s+354(?:\s|$)", re.I)
+        masked_re = re.compile(r"\bfwmark\s+0x0*162/0x0*ffff\s+lookup\s+354(?:\s|$)", re.I)
+
+        def _normalize_family(family, raw):
+            changed = False
+            has_masked = bool(masked_re.search(raw))
+            for line in raw.splitlines():
+                match = unmasked_re.match(line.strip())
+                if not match:
+                    continue
+                pref = match.group(1)
+                res = self._call(["ip", family, "rule", "del", "pref", pref, "fwmark", "0x162", "lookup", "354"], check=False)
+                if res.returncode:
+                    self._call(["ip", family, "rule", "del", "fwmark", "0x162", "lookup", "354"], check=False)
+                if not has_masked:
+                    add_res = self._call(["ip", family, "rule", "add", "pref", pref, "fwmark", "0x162/0xffff", "lookup", "354"], check=False)
+                    if not add_res.returncode:
+                        has_masked = True
+                changed = True
+            return changed
+
+        changed_v4 = _normalize_family("-4", rules_v4)
+        v6_res = self._call(["ip", "-6", "rule", "show"], check=False)
+        if not v6_res.returncode and v6_res.stdout:
+            _normalize_family("-6", v6_res.stdout)
+        return changed_v4
+
     def _preflight(self, sessions, balancing):
         if self.real_runner and (not hasattr(os, "geteuid") or os.geteuid() != 0):
             raise RoutingError("srunfusion routing requires root; LAN balancing also requires routing.enabled=true")
@@ -259,6 +291,8 @@ class RoutingManager:
                 if stream.read().strip() != "1":
                     raise RoutingError("LAN balancing needs IPv4 forwarding enabled by the router administrator")
         rules = self._call(["ip", "-4", "rule", "show"]).stdout
+        if balancing and self._normalize_openclash_unmasked_fwmark(rules):
+            rules = self._call(["ip", "-4", "rule", "show"]).stdout
         # Some OpenWrt iproute2 builds return only exit 2 / "Dump terminated"
         # when a table has never existed. Inspect the successful all-table
         # dump instead; a failed dump is never treated as an empty table.

@@ -585,4 +585,77 @@ func TestOpenClashInspectMultiPluginDNSPollutionDiagnostics(t *testing.T) {
 			t.Fatalf("missing warning fragment %q in:\n%s", want, warnings)
 		}
 	}
+	if !boolean(report, "bootstrap_dns_mitigated", false) {
+		t.Fatalf("expected bootstrap_dns_mitigated=true when overwrite synced + enforce bootstrap: %+v", report)
+	}
+	if strings.Contains(warnings, "OpenClash @dns_servers") {
+		t.Fatalf("contradictory @dns_servers warning emitted despite synced bootstrap overwrite:\n%s", warnings)
+	}
+
+	// When overwrite_synced is false, the @dns_servers warning MUST still be emitted.
+	_ = os.Remove(overwritePath)
+	reportUnmitigated := InspectOpenClash(c)
+	if boolean(reportUnmitigated, "bootstrap_dns_mitigated", true) {
+		t.Fatalf("expected bootstrap_dns_mitigated=false when overwrite script missing")
+	}
+	if !strings.Contains(strings.Join(stringList(reportUnmitigated["warnings"]), "\n"), "OpenClash @dns_servers") {
+		t.Fatalf("expected @dns_servers warning when overwrite is not synced: %+v", reportUnmitigated["warnings"])
+	}
+}
+
+func TestOpenClashSyncNormalizesFwmarkInCustomFirewallRulesAndCleansUp(t *testing.T) {
+	customDir := t.TempDir()
+	runtimeDir := t.TempDir()
+	fwPath := filepath.Join(customDir, "openclash_custom_firewall_rules.sh")
+	origUserScript := "#!/bin/sh\n# user custom rule\necho keep-me >/dev/null\nexit 0\n"
+	if err := os.WriteFile(fwPath, []byte(origUserScript), 0755); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeOpenClashUCI{installed: true, section: "config", values: map[string]string{}}
+	fake.install(t)
+
+	c := DefaultConfig()
+	c.DNS = M{
+		"openclash_sync": true,
+		"campus_server":  "10.1.1.1",
+		"campus_domains": []string{"nchu.edu.cn"},
+		"openclash_dir":  customDir,
+	}
+	res, err := ApplyOpenClash(c, runtimeDir)
+	if err != nil || text(res, "state", "") != "applied" {
+		t.Fatalf("ApplyOpenClash failed: %v %+v", err, res)
+	}
+	afterBytes, err := os.ReadFile(fwPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := string(afterBytes)
+	for _, want := range []string{
+		"echo keep-me >/dev/null",
+		openclashBeginMarker,
+		"fwmark 0x162 lookup 354",
+		"fwmark 0x162/0xffff lookup 354",
+		openclashEndMarker,
+	} {
+		if !strings.Contains(after, want) {
+			t.Fatalf("firewall rules script missing %q:\n%s", want, after)
+		}
+	}
+	if strings.Index(after, openclashEndMarker) > strings.LastIndex(after, "exit 0") {
+		t.Fatalf("managed block placed after exit 0:\n%s", after)
+	}
+	report := InspectOpenClash(c)
+	if !boolean(report, "firewall_rules_synced", false) {
+		t.Fatalf("expected firewall_rules_synced=true: %+v", report)
+	}
+	if err := CleanupOpenClash(c, runtimeDir); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := os.ReadFile(fwPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(restored) != origUserScript {
+		t.Fatalf("cleanup did not losslessly restore user firewall rules:\ngot:\n%s\nwant:\n%s", string(restored), origUserScript)
+	}
 }

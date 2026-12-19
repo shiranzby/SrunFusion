@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OPENWRT = ROOT / "packaging" / "openwrt"
-CLI = ROOT / "dist" / "SrunFusion_1.0.4_linux_python.py"
+CLI = ROOT / "dist" / "SrunFusion_1.0.5_linux_python.py"
 SCRIPTS = OPENWRT / "packages" / "srunfusion" / "files" / "usr" / "share" / "srunfusion"
 LEASE_HOOK = (
     OPENWRT / "packages" / "srunfusion" / "files" / "etc" / "udhcpc.user.d"
@@ -67,8 +67,10 @@ class OpenWrtPackagingTests(unittest.TestCase):
                             self.assertIn(b"reconcile-firewall", fw_inc)
                             reg_sh = archive.extractfile("./usr/share/srunfusion/register-services.sh").read()
                             self.assertIn(b"firewall.srunfusion=include", reg_sh)
+                            self.assertIn(b".srunfusion-upgrade-enabled", reg_sh)
                             unreg_sh = archive.extractfile("./usr/share/srunfusion/unregister-services.sh").read()
                             self.assertIn(b"firewall.srunfusion", unreg_sh)
+                            self.assertIn(b".srunfusion-upgrade-enabled", unreg_sh)
                             hook = archive.extractfile("./etc/udhcpc.user.d/95-srunfusion-lease").read()
                             self.assertIn(b"bound|renew", hook)
                             self.assertIn(b".request", hook)
@@ -758,7 +760,7 @@ class OpenWrtPackagingTests(unittest.TestCase):
         self.assertNotIn(b"\r", template_bytes)
         with tempfile.TemporaryDirectory() as local:
             out = Path(local)
-            source = ROOT / "dist" / "SrunFusion_1.0.4_linux_python.py"
+            source = ROOT / "dist" / "SrunFusion_1.0.5_linux_python.py"
             for pkg in ("srunfusion", "luci-app-srunfusion"):
                 ipk = BUILDER.build_package(pkg, "7.1-1", "all", source, output=out)
                 with tarfile.open(fileobj=io.BytesIO(gzip.decompress(ipk.read_bytes())), mode="r:*") as outer:
@@ -926,8 +928,8 @@ class OpenWrtPackagingTests(unittest.TestCase):
                     str(binary),
                 ]
                 self.assertEqual(BUILDER.main(), 0)
-                self.assertTrue((out / "SrunFusion_1.0.4-1_aarch64_cortex-a53.ipk").is_file())
-                self.assertTrue((out / "SrunFusion_1.0.4-1_luci_all.ipk").is_file())
+                self.assertTrue((out / "SrunFusion_1.0.5-1_aarch64_cortex-a53.ipk").is_file())
+                self.assertTrue((out / "SrunFusion_1.0.5-1_luci_all.ipk").is_file())
             finally:
                 sys.argv = old_argv
                 BUILDER.OUTPUT = old_out

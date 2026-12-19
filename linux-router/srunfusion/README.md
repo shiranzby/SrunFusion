@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | **Go 原生零 Python 版** | `v1.0.0` / IPK `1.0.0-1` | 纯 Go 标准库、`CGO_ENABLED=0` 静态 ELF；支持有线 PPPoE、无线 DHCP + Portal、多链路聚合、IPv6、中文终端菜单及全部 LuCI CLI 接口，目标路由器**无需安装 Python** |
 | **Python 通用版** | `v1.0.0` / IPK `1.0.0-1` | 模块化源码 `src/srunfusion*.py`，可构建为全架构通用单文件与 `all` 架构 IPK |
-| **OpenWrt LuCI 界面** | `1.0.0-1` (`all`) | 「服务 → SrunFusion 校园网」，优先调用 `/usr/bin/srunfusion`，仅当不存在原生二进制时回退 Python |
+| **OpenWrt LuCI 界面** | `1.0.0-1` (`all`) | 「服务 → SrunFusion」，优先调用 `/usr/bin/srunfusion`，仅当不存在原生二进制时回退 Python |
 
 ## 核心功能
 

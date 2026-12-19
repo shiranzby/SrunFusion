@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -206,4 +207,163 @@ func TestWirelessManagerOnlineAndStopLogout(t *testing.T) {
 		t.Fatalf("expected owned_by_wired, got %+v", share)
 	}
 	_ = os.RemoveAll(dir)
+}
+
+func TestFormatWpaCtrlCommandUppercasesVerbOnly(t *testing.T) {
+	if got := formatWpaCtrlCommand([]string{"ping"}); got != "PING" {
+		t.Fatalf("got %q want PING", got)
+	}
+	if got := formatWpaCtrlCommand([]string{"scan", "freq=5765"}); got != "SCAN freq=5765" {
+		t.Fatalf("got %q want SCAN freq=5765", got)
+	}
+	if got := formatWpaCtrlCommand([]string{"bssid", "0", "62:82:3d:6e:83:d7"}); got != "BSSID 0 62:82:3d:6e:83:d7" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestApplyWpaClientSocketPermsForUjailNonRootOwner(t *testing.T) {
+	// 1. Different UID (e.g. root client -> network:network ujail wpa_supplicant): chown + 0600.
+	var gotChown [2]int
+	var gotMode os.FileMode
+	applyWpaClientSocketPerms(
+		"/tmp/sf-test.sock", 101, 101, 0, 0, true,
+		func(_ string, uid, gid int) error { gotChown = [2]int{uid, gid}; return nil },
+		func(_ string, m os.FileMode) error { gotMode = m; return nil },
+	)
+	if gotChown != [2]int{101, 101} || gotMode != 0600 {
+		t.Fatalf("expected chown(101,101)+0600, got chown=%v mode=%o", gotChown, gotMode)
+	}
+
+	// 2. Different UID when chown fails (non-root caller without CAP_CHOWN): fallback 0666.
+	gotMode = 0
+	applyWpaClientSocketPerms(
+		"/tmp/sf-test.sock", 101, 101, 1000, 1000, true,
+		func(string, int, int) error { return os.ErrPermission },
+		func(_ string, m os.FileMode) error { gotMode = m; return nil },
+	)
+	if gotMode != 0666 {
+		t.Fatalf("expected 0666 fallback on chown error, got %o", gotMode)
+	}
+
+	// 3. Same UID/GID: skip chown, keep 0600.
+	chownCalled := false
+	gotMode = 0
+	applyWpaClientSocketPerms(
+		"/tmp/sf-test.sock", 0, 0, 0, 0, true,
+		func(string, int, int) error { chownCalled = true; return nil },
+		func(_ string, m os.FileMode) error { gotMode = m; return nil },
+	)
+	if chownCalled || gotMode != 0600 {
+		t.Fatalf("expected no chown + 0600 for same owner, got chownCalled=%v mode=%o", chownCalled, gotMode)
+	}
+}
+
+func TestLinuxStationUsesNativeWpaCtrlWithoutWpaCli(t *testing.T) {
+	cfg := M{"interface": "wlan0", "network": "srun_wifi", "ssid": "NCHU_Wireless", "ipv6_enabled": false}
+	st := NewLinuxStation(cfg)
+	st.IfIndexFn = func(string) (int, error) { return 7, nil }
+	st.WpaCtrlFn = func(ctrlDir, iface string, args []string) (string, error) {
+		switch args[0] {
+		case "ping":
+			return "PONG", nil
+		case "list_networks":
+			return "network id / ssid / bssid / flags\n0\tNCHU_Wireless\tany\t[CURRENT]", nil
+		case "status":
+			return "bssid=62:82:3d:6e:83:d7\nssid=NCHU_Wireless\nid=0\nwpa_state=COMPLETED", nil
+		default:
+			return "OK", nil
+		}
+	}
+	st.RunCmd = func(argv []string) (string, error) {
+		if len(argv) > 0 && argv[0] == "wpa_cli" {
+			return "", StationError("missing_wpa_cli")
+		}
+		joined := strings.Join(argv, " ")
+		switch joined {
+		case "ubus call network.interface.srun_wifi status":
+			return `{"up":true,"proto":"dhcp","device":"wlan0","l3_device":"wlan0","ipv4-address":[{"address":"10.86.192.70","mask":20}],"route":[{"target":"0.0.0.0","mask":0,"nexthop":"10.86.192.1"}]}`, nil
+		case "ubus call network.wireless status":
+			return `{"radio0":{"interfaces":[{"ifname":"wlan0","config":{"mode":"sta","ssid":"NCHU_Wireless","network":["srun_wifi"]}}]}}`, nil
+		case "iw dev":
+			return "phy#0\n\tInterface wlan0\n\t\ttype managed\n", nil
+		case "iw dev wlan0 info":
+			return "Interface wlan0\n\ttype managed\n", nil
+		case "iw dev wlan0 link":
+			return "Connected to 62:82:3d:6e:83:d7 (on wlan0)\n\tSSID: NCHU_Wireless\n\tfreq: 5765\n\tsignal: -75 dBm\n", nil
+		}
+		return "", fmt.Errorf("unexpected cmd: %s", joined)
+	}
+	iface, link, lease, err := st.Snapshot()
+	if err != nil {
+		t.Fatalf("expected native unixgram wpa ctrl to bypass missing wpa_cli, got %v", err)
+	}
+	if iface != "wlan0" || link == nil || link.BSSID != "62:82:3d:6e:83:d7" || lease.IPv4 != "10.86.192.70" || lease.Gateway != "10.86.192.1" {
+		t.Fatalf("unexpected snapshot: iface=%s link=%+v lease=%+v", iface, link, lease)
+	}
+	if st.PassiveControl {
+		t.Fatal("should not enter passive mode when native wpa ctrl succeeded")
+	}
+}
+
+func TestLinuxStationNetifdPassiveFallbackWithoutWpaCliOrSocket(t *testing.T) {
+	cfg := M{"interface": "wlan0", "network": "srun_wifi", "ssid": "NCHU_Wireless", "ipv6_enabled": false}
+	st := NewLinuxStation(cfg)
+	st.IfIndexFn = func(string) (int, error) { return 7, nil }
+	st.WpaCtrlFn = func(string, string, []string) (string, error) {
+		return "", StationError("wpa_control_unavailable")
+	}
+	st.RunCmd = func(argv []string) (string, error) {
+		if len(argv) > 0 && argv[0] == "wpa_cli" {
+			return "", StationError("missing_wpa_cli")
+		}
+		joined := strings.Join(argv, " ")
+		switch joined {
+		case "ubus call network.interface.srun_wifi status":
+			return `{"up":true,"proto":"dhcp","device":"wlan0","l3_device":"wlan0","ipv4-address":[{"address":"10.86.192.70","mask":20}],"route":[{"target":"0.0.0.0","mask":0,"nexthop":"10.86.192.1"}]}`, nil
+		case "ubus call network.wireless status":
+			return `{"radio0":{"interfaces":[{"ifname":"wlan0","config":{"mode":"sta","ssid":"NCHU_Wireless","network":["srun_wifi"]}}]}}`, nil
+		case "iw dev":
+			return "phy#0\n\tInterface wlan0\n\t\ttype managed\n", nil
+		case "iw dev wlan0 info":
+			return "Interface wlan0\n\ttype managed\n", nil
+		case "iw dev wlan0 link":
+			return "Connected to 62:82:3d:6e:83:d7 (on wlan0)\n\tSSID: NCHU_Wireless\n\tfreq: 5765\n\tsignal: -75 dBm\n", nil
+		}
+		return "", fmt.Errorf("unexpected cmd: %s", joined)
+	}
+	iface, link, lease, err := st.Snapshot()
+	if err != nil {
+		t.Fatalf("expected netifd passive fallback without wpa_cli/socket, got %v", err)
+	}
+	if !st.PassiveControl || iface != "wlan0" || link == nil || link.BSSID != "62:82:3d:6e:83:d7" || lease.IPv4 != "10.86.192.70" {
+		t.Fatalf("unexpected passive snapshot: passive=%v iface=%s link=%+v lease=%+v", st.PassiveControl, iface, link, lease)
+	}
+	if err := st.Scan(); err != nil {
+		t.Fatalf("passive Scan should be a safe no-op, got %v", err)
+	}
+	if err := st.PinAP("62:82:3d:6e:83:d7", false, 5765); err != nil {
+		t.Fatalf("passive PinAP should be a safe no-op, got %v", err)
+	}
+}
+
+func TestLinuxStationAllowSharedRadioOptIn(t *testing.T) {
+	sharedIw := func(argv []string) (string, error) {
+		switch strings.Join(argv, " ") {
+		case "iw dev":
+			return "phy#1\n\tInterface wlan1-ap\n\t\ttype AP\n\tInterface wlan1-sta\n\t\ttype managed\n", nil
+		case "iw dev wlan1-sta info":
+			return "Interface wlan1-sta\n\ttype managed\n", nil
+		}
+		return "", fmt.Errorf("unexpected cmd: %v", argv)
+	}
+	strict := NewLinuxStation(M{"interface": "wlan1-sta", "ssid": "NCHU_Wireless"})
+	strict.RunCmd = sharedIw
+	if err := strict.assertDedicated("wlan1-sta"); err == nil || err.Error() != "radio_shared_with_other_interface" {
+		t.Fatalf("default strict mode must reject shared radio, got %v", err)
+	}
+	shared := NewLinuxStation(M{"interface": "wlan1-sta", "ssid": "NCHU_Wireless", "allow_shared_radio": true})
+	shared.RunCmd = sharedIw
+	if err := shared.assertDedicated("wlan1-sta"); err != nil {
+		t.Fatalf("allow_shared_radio=true should permit managed STA on shared phy, got %v", err)
+	}
 }

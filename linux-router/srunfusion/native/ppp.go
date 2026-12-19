@@ -250,6 +250,15 @@ func (p *PPPSession) options(now time.Time) (string, error) {
 	return strings.Join(protocol, "\n") + "\n", nil
 }
 
+var pppdPidDir = "/var/run/pppd"
+
+func ensurePPPDRunDir(dir string) {
+	parent := filepath.Dir(dir)
+	if info, err := os.Stat(parent); err == nil && info.IsDir() {
+		_ = os.MkdirAll(dir, 0755)
+	}
+}
+
 func privateFile(path string, data []byte) error {
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
 	if err != nil {
@@ -344,6 +353,7 @@ func (p *PPPSession) Start() (err error) {
 	if err = privateFile(p.LogPath, nil); err != nil {
 		return err
 	}
+	ensurePPPDRunDir(pppdPidDir)
 	p.process, err = p.spawn(p.PPPD, []string{"file", p.OptionsPath})
 	if err != nil {
 		return errors.New("pppd启动失败")

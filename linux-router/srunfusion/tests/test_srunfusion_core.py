@@ -304,6 +304,21 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(self.runner.processes[99]['live'])
         self.assertFalse(any(any(word in argv for word in ('killall', 'route', 'uci')) for argv in self.runner.commands))
 
+    def test_start_creates_missing_pppd_pid_dir_before_spawn(self):
+        pid_dir = os.path.join(self.temp.name, 'pppd')
+        seen = {}
+        orig_popen = self.runner.popen
+
+        def recording_popen(argv, **kwargs):
+            seen['exists'] = os.path.isdir(pid_dir)
+            return orig_popen(argv, **kwargs)
+
+        self.runner.popen = recording_popen
+        with mock.patch.object(core, 'DEFAULT_PPPD_PID_DIR', pid_dir):
+            status = self.session.start()
+        self.assertTrue(status['authenticated'])
+        self.assertTrue(seen.get('exists'))
+
     def test_existing_external_unit_is_never_adopted_or_killed(self):
         self.runner.links['ppp10'] = dict(self.runner.links['ppp0'])
         status = self.session.start()

@@ -19,6 +19,23 @@ for service in srunfusion-pppoe srunfusion-wifi; do
 	link="${root}/etc/init.d/$service"
 	[ -L "$link" ] || ln -s "../../usr/share/srunfusion/init.d/$service" "$link" || exit 1
 done
+enabled_state="/tmp/.srunfusion-upgrade-enabled"
+if [ -z "$root" ] && [ -f "$enabled_state" ]; then
+	now_ts="$(date +%s 2>/dev/null || echo 0)"
+	case "$now_ts" in ''|*[!0-9]*) now_ts=0 ;; esac
+	while read -r saved_ts saved_svc; do
+		case "$saved_ts" in ''|*[!0-9]*) saved_ts=0 ;; esac
+		diff_ts="$((now_ts - saved_ts))"
+		case "$saved_svc" in
+			srunfusion-pppoe|srunfusion-wifi)
+				if [ "${PKG_UPGRADE:-0}" = 1 ] || { [ "$diff_ts" -ge 0 ] && [ "$diff_ts" -le 120 ]; }; then
+					"/etc/init.d/$saved_svc" enable >/dev/null 2>&1 || :
+				fi
+				;;
+		esac
+	done < "$enabled_state"
+	rm -f "$enabled_state"
+fi
 if [ -z "$root" ] && command -v uci >/dev/null 2>&1 && [ -f /etc/config/firewall ]; then
 	fw_path="$(uci -q get firewall.srunfusion.path 2>/dev/null || true)"
 	if [ -z "$fw_path" ] || [ "$fw_path" = "/usr/share/srunfusion/firewall.include" ]; then

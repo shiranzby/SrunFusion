@@ -176,6 +176,7 @@ class LuCIUserAdvancedLayoutTests(unittest.TestCase):
             'name="wired_profile"',
             'name="ipv6_mode"',
             'name="ipv6_configure_lan"',
+            'name="ipv6_allow_all"',
             'name="lan_interface"',
             'name="ula_prefix"',
             'name="pd_timeout"',
@@ -274,6 +275,37 @@ class LuCIUserAdvancedLayoutTests(unittest.TestCase):
             self.controller,
         )
         self.assertEqual(len(routes), 1)
+
+    def test_card_action_bars_never_use_cbi_page_actions_and_stay_in_flow(self):
+        self.assertNotIn("cbi-page-actions", self.template)
+        actions_css = section(self.template, ".srunfusion-actions {", ".srunfusion-actions .cbi-button {")
+        for rule in ("position: static;", "right: auto;", "float: none;"):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, actions_css)
+        panel_actions_css = section(self.template, ".srunfusion-panel-actions {", ".srunfusion-page-nav {")
+        self.assertIn("margin-top: auto;", panel_actions_css)
+        monitor_panel_css = section(self.template, ".srunfusion-monitor-panel {", ".srunfusion-monitor-panel h4 {")
+        self.assertIn("display: flex;", monitor_panel_css)
+        self.assertIn("flex-direction: column;", monitor_panel_css)
+
+    def test_plugin_name_is_srunfusion_without_campus_suffix(self):
+        self.assertIn('_("SrunFusion")', self.controller)
+        self.assertNotIn("SrunFusion 校园网", self.controller)
+        self.assertIn("<h2><%:SrunFusion%></h2>", self.template)
+        self.assertNotIn("SrunFusion 校园网", self.template)
+
+    def test_wifi_action_does_not_require_wpa_cli_and_exposes_ipv6_toggle_and_shared_radio(self):
+        action_body = self.controller[self.controller.index("function action()"):]
+        self.assertNotIn("wpa_cli", action_body)
+        self.assertIn("command -v iw", action_body)
+        self.assertIn('id="srunfusion-ipv6-quick-bar"', self.template)
+        self.assertIn('name="mode" value="ipv6_toggle"', self.template)
+        self.assertIn('name="ipv6_enabled"', self.template)
+        self.assertIn('name="allow_shared_radio"', self.template)
+        self.assertIn('elseif mode == "ipv6_toggle" then', self.controller)
+        self.assertIn('apply_ipv6_live_change(', self.controller)
+        self.assertIn('"ipv6-cleanup"', self.controller)
+        self.assertIn('ipv6_off_applied', self.controller)
 
 
 if __name__ == "__main__":

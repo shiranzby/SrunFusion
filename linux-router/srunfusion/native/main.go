@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"runtime/debug"
@@ -164,6 +165,21 @@ func mainAction(args []string) error {
 			output(plan)
 		}
 		return e
+	case "ipv6-cleanup":
+		c, e := LoadConfig(path)
+		if e != nil {
+			c = DefaultConfig()
+		}
+		if e := NewIPv6Manager(c, RuntimeRoot).Cleanup(); e != nil {
+			return e
+		}
+		wifiIPv6Dir := filepath.Join(WifiRuntimeRoot, "ipv6")
+		if Exists(filepath.Join(wifiIPv6Dir, "ipv6-resources.json")) || Exists(filepath.Join(wifiIPv6Dir, "ipv6-plan.json")) {
+			_ = NewIPv6Manager(c, wifiIPv6Dir).Cleanup()
+		}
+		_ = removeOwnedFile(filepath.Join(RuntimeRoot, "ipv6-owner.json"))
+		output(M{"state": "cleaned"})
+		return nil
 	case "status":
 		state, e := PublicSnapshot(path)
 		if e != nil {

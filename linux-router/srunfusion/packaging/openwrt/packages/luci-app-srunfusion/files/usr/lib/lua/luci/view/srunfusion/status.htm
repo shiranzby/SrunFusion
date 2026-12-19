@@ -369,10 +369,17 @@ end
   text-align: left;
 }
 .srunfusion-actions {
+  position: static;
+  right: auto;
+  left: auto;
+  bottom: auto;
+  float: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-start;
   gap: .45rem;
+  margin: 0;
   padding: .5rem 0;
 }
 .srunfusion-actions .cbi-button {
@@ -384,6 +391,7 @@ end
   padding: 0;
 }
 .srunfusion-panel-actions {
+  margin-top: auto;
   padding: .55rem .8rem .75rem;
   border-top: 1px solid rgba(0, 0, 0, .06);
 }
@@ -509,6 +517,29 @@ end
 .srunfusion-shared-drawer {
   padding: .75rem 1rem;
   margin-bottom: .9rem;
+}
+.srunfusion-quick-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem .9rem;
+  margin-bottom: .85rem;
+  padding: .7rem 1rem;
+  background: var(--white, #fff);
+  border: 1px solid rgba(0, 0, 0, .1);
+  border-radius: .5rem;
+}
+.srunfusion-quick-bar-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem .65rem;
+  min-width: 0;
+}
+.srunfusion-quick-bar-form {
+  margin: 0;
+  padding: 0;
 }
 .srunfusion-drawer > summary,
 .srunfusion-col-drawer > summary,
@@ -748,6 +779,8 @@ end
   padding: .75rem 1rem 1rem;
 }
 .srunfusion-monitor-panel {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   border: 1px solid rgba(0, 0, 0, .08);
 }
@@ -892,7 +925,7 @@ end
 }
 </style>
 <div class="srunfusion-root <%=show_logs and 'srunfusion-log-page' or ''%>">
-<h2><%:SrunFusion 校园网%></h2>
+<h2><%:SrunFusion%></h2>
 <nav class="srunfusion-page-nav" aria-label="<%:Srun 页面%>">
   <a href="<%=url()%>" <%=show_network and 'aria-current="page"' or ''%>><%:校园网络%></a>
   <a href="<%=page_url('monitor')%>" <%=show_monitor and 'aria-current="page"' or ''%>><%:连接监控%></a>
@@ -1011,7 +1044,7 @@ end
         <div class="tr"><div class="td"><%:接收 / 发送流量%></div><div class="td" data-bytes-for="<%=escape(monitor_wireless.interface or '')%>"><%=monitor_traffic(monitor_wireless.traffic)%></div></div>
       </div>
       <% if writable and wireless_installed then %>
-      <form method="post" action="<%=url('action')%>" class="cbi-page-actions srunfusion-actions srunfusion-panel-actions">
+      <form method="post" action="<%=url('action')%>" class="srunfusion-actions srunfusion-panel-actions">
         <input type="hidden" name="token" value="<%=token%>">
         <input type="hidden" name="mode" value="wifi">
         <input type="hidden" name="page" value="monitor">
@@ -1045,7 +1078,7 @@ local summary_ipv6 = type(monitor_pppoe_summary.ipv6) == "table" and #monitor_pp
         <div class="tr"><div class="td"><%:认证会话%></div><div class="td"><%=text(#monitor_sessions)%></div></div>
       </div>
       <% if writable and wired_service and wired_service ~= 'srun-pppoe' then %>
-      <form method="post" action="<%=url('action')%>" class="cbi-page-actions srunfusion-actions srunfusion-panel-actions">
+      <form method="post" action="<%=url('action')%>" class="srunfusion-actions srunfusion-panel-actions">
         <input type="hidden" name="token" value="<%=token%>">
         <input type="hidden" name="mode" value="pppoe">
         <input type="hidden" name="page" value="monitor">
@@ -1506,6 +1539,12 @@ local summary_ipv6 = type(monitor_pppoe_summary.ipv6) == "table" and #monitor_pp
                       value="1" <%=wifi_autostart and "checked" or ""%>> <%:开机自启动（无线）%></label>
                   </div>
                 </div>
+                <div class="cbi-value">
+                  <div class="cbi-value-field">
+                    <label><input type="checkbox" id="srunfusion-wifi-allow-shared-radio" name="allow_shared_radio"
+                      value="1" <%=wifi.allow_shared_radio == true and "checked" or ""%>> <%:允许与同射频 AP 共存（实验性，需保持同信道）%></label>
+                  </div>
+                </div>
               </div>
               <div class="srunfusion-actions">
                 <button class="cbi-button cbi-button-save" type="submit"><%:保存无线高级设置%></button>
@@ -1702,6 +1741,27 @@ local summary_ipv6 = type(monitor_pppoe_summary.ipv6) == "table" and #monitor_pp
     </section>
   </div>
 
+  <div class="srunfusion-quick-bar" id="srunfusion-ipv6-quick-bar">
+    <div class="srunfusion-quick-bar-info">
+      <strong><%:IPv6 总开关%></strong>
+      <span class="srunfusion-mode-pill <%=ipv6_settings.enabled and 'is-online' or ''%>">
+        <%=ipv6_settings.enabled and ("已开启 · " .. escape(ipv6_settings.mode)) or "已关闭（有线/无线均停用）"%>
+      </span>
+      <span class="srunfusion-muted"><%:统一控制有线 PPPoE、无线 STA 的 IPv6 获取与 LAN 共享，关闭时自动清理 ULA/RA/防火墙规则。%></span>
+    </div>
+    <% if writable then %>
+    <form method="post" action="<%=url('save')%>" class="srunfusion-quick-bar-form">
+      <input type="hidden" name="token" value="<%=token%>">
+      <input type="hidden" name="mode" value="ipv6_toggle">
+      <input type="hidden" name="page" value="network">
+      <input type="hidden" name="ipv6_enabled" value="<%=ipv6_settings.enabled and '0' or '1'%>">
+      <button class="cbi-button <%=ipv6_settings.enabled and 'cbi-button-reset' or 'cbi-button-apply'%>" type="submit">
+        <%=ipv6_settings.enabled and "关闭 IPv6" or "开启 IPv6"%>
+      </button>
+    </form>
+    <% end %>
+  </div>
+
   <details class="srunfusion-settings srunfusion-shared-drawer" id="srunfusion-shared-advanced-drawer">
     <summary><%:全局高级设置（多链路聚合、IPv6 与时间）%></summary>
     <form method="post" action="<%=url('save')%>" id="srunfusion-shared-preferences-form">
@@ -1778,6 +1838,13 @@ local summary_ipv6 = type(monitor_pppoe_summary.ipv6) == "table" and #monitor_pp
 
         <section class="srunfusion-drawer-card">
           <h4><%:IPv6 共享（PD / NAT66）%></h4>
+          <input type="hidden" name="ipv6_settings_present" value="1">
+          <div class="cbi-value">
+            <div class="cbi-value-field">
+              <label><input type="checkbox" id="srunfusion-ipv6-enabled" name="ipv6_enabled"
+                value="1" <%=ipv6_settings.enabled and "checked" or ""%>> <%:启用 IPv6（同时控制有线 PPPoE、无线 STA 与 LAN 共享）%></label>
+            </div>
+          </div>
           <div class="cbi-value">
             <label class="cbi-value-title" for="srunfusion-ipv6-mode"><%:IPv6 共享模式%></label>
             <div class="cbi-value-field">
@@ -1793,6 +1860,13 @@ local summary_ipv6 = type(monitor_pppoe_summary.ipv6) == "table" and #monitor_pp
             <div class="cbi-value-field">
               <label><input type="checkbox" id="srunfusion-ipv6-configure-lan" name="ipv6_configure_lan"
                 value="1" <%=ipv6_settings.configure_lan and "checked" or ""%>> <%:自动下发 LAN RA / DHCPv6%></label>
+            </div>
+          </div>
+          <div class="cbi-value">
+            <div class="cbi-value-field">
+              <label><input type="checkbox" id="srunfusion-ipv6-allow-all" name="ipv6_allow_all"
+                value="1" <%=ipv6_settings.allow_all and "checked" or ""%>> <%:允许全部 LAN 设备使用 IPv6（关闭 MAC 白名单）%></label>
+              <span class="cbi-value-description"><%:未勾选时按 ipv6.devices MAC 白名单放行（白名单为空时默认拒绝转发）。%></span>
             </div>
           </div>
           <div class="srunfusion-inline-2">
@@ -1949,7 +2023,7 @@ local summary_ipv6 = type(monitor_pppoe_summary.ipv6) == "table" and #monitor_pp
           <span class="cbi-value-description"><%:透明代理共存：已自动跳过 Fake-IP（198.18.0.0/15）并保留连接标记 0x00ff0000；外部代理规则请使用 /0xffff 掩码。同步后请按需重启 OpenClash 生效，本程序不修改 /etc/init.d/openclash。%></span>
         </section>
       </div>
-      <div class="cbi-page-actions srunfusion-actions" style="margin-top:.55rem;">
+      <div class="srunfusion-actions" style="margin-top:.55rem;">
         <button class="cbi-button cbi-button-save" type="submit"><%:保存全局高级设置%></button>
         <% if connection_policy.mode == "both" then %>
         <button class="cbi-button cbi-button-apply" type="submit" form="srunfusion-both-action-form" name="action" value="connect"><%:同时连接无线和有线%></button>

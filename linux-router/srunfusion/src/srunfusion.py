@@ -30,7 +30,7 @@ from srunfusion_wireless import (WIFI_CONFIG, configure_wifi, save_wifi_credenti
                              save_wifi_settings, probe_wifi_capabilities,
                              load_wifi_runtime_config, wireless_daemon, wireless_status)
 
-VERSION = '1.0.4'
+VERSION = '1.0.5'
 RUNTIME = '/var/run/srunfusion'
 
 
@@ -1046,9 +1046,30 @@ def main(argv=None):
         mode = settings.get('ipv6_mode', current.get('mode', 'auto'))
         if mode not in ('off', 'auto', 'pd', 'nat66'):
             raise ValueError('IPv6 模式无效')
+        if mode != 'off':
+            current['preferred_mode'] = mode
+        if 'ipv6_enabled' in settings:
+            enabled = bool(settings.get('ipv6_enabled'))
+            current['enabled'] = enabled
+            if not enabled:
+                prev_mode = current.get('mode', '')
+                if prev_mode in ('auto', 'pd', 'nat66'):
+                    current['preferred_mode'] = prev_mode
+                mode = 'off'
+            elif mode == 'off':
+                pref = current.get('preferred_mode', 'auto')
+                mode = pref if pref in ('auto', 'pd', 'nat66') else 'auto'
+            for profile in config.get('profiles') or []:
+                if isinstance(profile, dict):
+                    profile['ipv6_enabled'] = enabled
+        else:
+            current['enabled'] = (mode != 'off')
         current['mode'] = mode
         current['configure_lan'] = bool(settings.get(
             'ipv6_configure_lan', current.get('configure_lan', True)
+        ))
+        current['allow_all'] = bool(settings.get(
+            'ipv6_allow_all', current.get('allow_all', False)
         ))
         for key, default in (
                 ('lan_interface', 'br-lan'),
@@ -1206,7 +1227,7 @@ def main(argv=None):
         recover_install(args[1], args[2])
         return 0
     if action in ('help', '-h', '--help'):
-        print('SrunFusion v1.0.4 单文件版\n无参数进入交互菜单。\n'
+        print('SrunFusion v1.0.5 单文件版\n无参数进入交互菜单。\n'
               'menu | config | monitor | logs | doctor | install | uninstall | connect | stop | restart | '
               'daemon | reconcile-firewall | migrate-srun71 | status | time | rollback | devices | ipv6-plan [--config 路径]\n'
               'wifi-config | wifi-daemon [--config 无线配置路径] | wifi-status | wifi-channels\n'
@@ -1287,6 +1308,17 @@ def main(argv=None):
         state = read_json(RUNTIME + '/status.json', {})
         sessions = [row for row in state.get('sessions', []) if isinstance(row, dict) and row.get('up')]
         output(IPv6Manager(config, RUNTIME).plan(sessions))
+        return 0
+    if action == 'ipv6-cleanup':
+        result = IPv6Manager(config, RUNTIME).cleanup()
+        wifi_ipv6_dir = '/var/run/srunfusion-wifi/ipv6'
+        if os.path.isdir(wifi_ipv6_dir):
+            IPv6Manager(config, wifi_ipv6_dir).cleanup()
+        try:
+            os.unlink(os.path.join(RUNTIME, 'ipv6-owner.json'))
+        except OSError:
+            pass
+        output({'state': 'cleaned', 'result': result})
         return 0
     os.makedirs(RUNTIME, mode=0o700, exist_ok=True)
     lock = open(RUNTIME + '/manager.lock', 'a')

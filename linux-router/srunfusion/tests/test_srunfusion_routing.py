@@ -474,6 +474,61 @@ class RoutingTests(unittest.TestCase):
             with self.assertRaises(RoutingError):
                 RoutingManager({"routing": bad}, self.directory.name, self.kernel)
 
+    def test_normalizes_unmasked_openclash_fwmark_when_coexistence_enabled(self):
+        self.kernel.rules += "12008: from all fwmark 0x162 lookup 354\n"
+        rules_v6 = ["0: from all lookup local\n12009: from all fwmark 0x162 lookup 354\n"]
+        base_call = self.kernel
+
+        def hooked(argv, input=None):
+            if argv == ["ip", "-6", "rule", "show"]:
+                self.kernel.calls.append((argv, input))
+                return result(stdout=rules_v6[0])
+            if argv == ["ip", "-4", "rule", "del", "pref", "12008", "fwmark", "0x162", "lookup", "354"]:
+                self.kernel.calls.append((argv, input))
+                self.kernel.rules = self.kernel.rules.replace("12008: from all fwmark 0x162 lookup 354\n", "")
+                return result()
+            if argv == ["ip", "-4", "rule", "add", "pref", "12008", "fwmark", "0x162/0xffff", "lookup", "354"]:
+                self.kernel.calls.append((argv, input))
+                self.kernel.rules += "12008: from all fwmark 0x162/0xffff lookup 354\n"
+                return result()
+            if argv == ["ip", "-6", "rule", "del", "pref", "12009", "fwmark", "0x162", "lookup", "354"]:
+                self.kernel.calls.append((argv, input))
+                rules_v6[0] = rules_v6[0].replace("12009: from all fwmark 0x162 lookup 354\n", "")
+                return result()
+            if argv == ["ip", "-6", "rule", "add", "pref", "12009", "fwmark", "0x162/0xffff", "lookup", "354"]:
+                self.kernel.calls.append((argv, input))
+                rules_v6[0] += "12009: from all fwmark 0x162/0xffff lookup 354\n"
+                return result()
+            return base_call(argv, input=input)
+
+        manager = RoutingManager(
+            {
+                "routing": {"enabled": True, "passthrough_marks": ["0x162/0xffff"]},
+                "dns": {"openclash_sync": True},
+            },
+            self.directory.name,
+            hooked,
+        )
+        info = manager.apply(self.sessions)
+        self.assertTrue(info["load_balance"])
+        self.assertNotIn("fwmark 0x162 lookup 354", self.kernel.rules)
+        self.assertIn("12008: from all fwmark 0x162/0xffff lookup 354", self.kernel.rules)
+        self.assertNotIn("fwmark 0x162 lookup 354", rules_v6[0])
+        self.assertIn("12009: from all fwmark 0x162/0xffff lookup 354", rules_v6[0])
+
+        # Without OpenClash sync enabled, unmasked 0x162 must still be rejected before mutation.
+        k2 = Kernel()
+        k2.rules += "12008: from all fwmark 0x162 lookup 354\n"
+        with tempfile.TemporaryDirectory() as tmp2:
+            m2 = RoutingManager(
+                {"routing": {"enabled": True, "passthrough_marks": ["0x162/0xffff"]}, "dns": {}},
+                tmp2,
+                k2,
+            )
+            with self.assertRaisesRegex(RoutingError, "overlaps"):
+                m2.apply(self.sessions)
+            self.assertFalse(any("del" in cmd or "add" in cmd for cmd, _ in k2.calls))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/signal"
@@ -387,6 +388,17 @@ func wirelessOwnerAlive(path string) bool {
 	pid := int(number(data, "pid", 0))
 	if pid <= 1 {
 		return false
+	}
+	if stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {
+		if procIsZombie(stat) {
+			return false
+		}
+		if cmd, cerr := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); cerr == nil {
+			if !strings.Contains(strings.ToLower(string(cmd)), "srunfusion") {
+				return false
+			}
+		}
+		return true
 	}
 	proc, err := os.FindProcess(pid)
 	return err == nil && proc.Signal(syscall.Signal(0)) == nil

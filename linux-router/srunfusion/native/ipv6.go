@@ -14,6 +14,7 @@ import (
 )
 
 const nativeIPv6Table = "18660"
+const nativeIPv6LocalPriority = "12650"
 const nativeIPv6Priority = "12660"
 const nativeDefaultULA = "fd71:7171:1::/64"
 
@@ -375,7 +376,53 @@ func (v *IPv6Manager) globalIPv6(s Session) bool {
 	}
 	return false
 }
-func (v *IPv6Manager) ipv6Route(prefix string, s Session) error {
+func isLocalPrefixMainRule(line, prefix string) bool {
+	fields := strings.Fields(line)
+	var hasFrom, hasTo, hasMain bool
+	for i := 0; i+1 < len(fields); i++ {
+		switch fields[i] {
+		case "from":
+			if fields[i+1] == prefix {
+				hasFrom = true
+			}
+		case "to":
+			if fields[i+1] == prefix {
+				hasTo = true
+			}
+		case "lookup":
+			if fields[i+1] == "main" {
+				hasMain = true
+			}
+		}
+	}
+	return hasFrom && hasTo && hasMain
+}
+
+func isOwnSourcePolicyRule(line, prefix string) bool {
+	trimmed := strings.TrimSpace(line)
+	if !strings.HasPrefix(trimmed, nativeIPv6Priority+":") {
+		return false
+	}
+	fields := strings.Fields(trimmed)
+	var hasFrom, hasLookup, hasTo bool
+	for i := 0; i+1 < len(fields); i++ {
+		switch fields[i] {
+		case "from":
+			if fields[i+1] == prefix {
+				hasFrom = true
+			}
+		case "lookup":
+			if fields[i+1] == nativeIPv6Table {
+				hasLookup = true
+			}
+		case "to":
+			hasTo = true
+		}
+	}
+	return hasFrom && hasLookup && !hasTo
+}
+
+func (v *IPv6Manager) ipv6Route(prefix, lan string, s Session) error {
 	rules, e := Run("ip", "-6", "rule", "show")
 	if e != nil {
 		return e
@@ -390,22 +437,78 @@ func (v *IPv6Manager) ipv6Route(prefix string, s Session) error {
 			owned = true
 		}
 	}
+	localRulePresent := false
+	sourceRulePresent := false
 	for _, line := range strings.Split(rules, "\n") {
-		if strings.Contains(line, "from "+prefix) && !strings.HasPrefix(strings.TrimSpace(line), nativeIPv6Priority+":") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if isLocalPrefixMainRule(trimmed, prefix) {
+			if strings.HasPrefix(trimmed, nativeIPv6LocalPriority+":") {
+				localRulePresent = true
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, nativeIPv6LocalPriority+":") {
+			if !owned {
+				return errors.New("native IPv6 policy table or priority is occupied")
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, nativeIPv6Priority+":") {
+			if isOwnSourcePolicyRule(trimmed, prefix) {
+				sourceRulePresent = true
+				continue
+			}
+			if !owned {
+				return errors.New("native IPv6 policy table or priority is occupied")
+			}
+			continue
+		}
+		if strings.Contains(trimmed, "from "+prefix) {
 			return errors.New("another IPv6 sharing policy already owns this LAN prefix")
 		}
+		if !owned && strings.Contains(trimmed, "lookup "+nativeIPv6Table) {
+			return errors.New("native IPv6 policy table or priority is occupied")
+		}
 	}
-	if !owned && (strings.Contains(rules, "lookup "+nativeIPv6Table) || regexp.MustCompile(`(?m)^`+nativeIPv6Priority+`:`).MatchString(rules) || strings.Contains(routes, "table "+nativeIPv6Table)) {
+	if !owned && !sourceRulePresent && strings.Contains(routes, "table "+nativeIPv6Table) {
 		return errors.New("native IPv6 policy table or priority is occupied")
 	}
-	for _, pair := range [][2][]string{{{"ip", "-6", "route", "add", "table", nativeIPv6Table, "default", "dev", s.Interface}, {"ip", "-6", "route", "del", "table", nativeIPv6Table, "default", "dev", s.Interface}}, {{"ip", "-6", "rule", "add", "priority", nativeIPv6Priority, "from", prefix, "lookup", nativeIPv6Table}, {"ip", "-6", "rule", "del", "priority", nativeIPv6Priority, "from", prefix, "lookup", nativeIPv6Table}}} {
+	if !owned && sourceRulePresent && strings.Contains(routes, "table "+nativeIPv6Table) {
+		_, _ = Run("ip", "-6", "route", "flush", "table", nativeIPv6Table)
+	}
+	pairs := [][2][]string{
+		{{"ip", "-6", "route", "add", "table", nativeIPv6Table, prefix, "dev", lan}, {"ip", "-6", "route", "del", "table", nativeIPv6Table, prefix, "dev", lan}},
+		{{"ip", "-6", "route", "add", "table", nativeIPv6Table, "default", "dev", s.Interface}, {"ip", "-6", "route", "del", "table", nativeIPv6Table, "default", "dev", s.Interface}},
+	}
+	if !localRulePresent {
+		pairs = append(pairs, [2][]string{
+			{"ip", "-6", "rule", "add", "priority", nativeIPv6LocalPriority, "from", prefix, "to", prefix, "lookup", "main"},
+			{"ip", "-6", "rule", "del", "priority", nativeIPv6LocalPriority, "from", prefix, "to", prefix, "lookup", "main"},
+		})
+	}
+	sourceDel := []string{"ip", "-6", "rule", "del", "priority", nativeIPv6Priority, "from", prefix, "lookup", nativeIPv6Table}
+	if !sourceRulePresent {
+		pairs = append(pairs, [2][]string{
+			{"ip", "-6", "rule", "add", "priority", nativeIPv6Priority, "from", prefix, "lookup", nativeIPv6Table},
+			sourceDel,
+		})
+	} else if !v.Owner.has(sourceDel) {
+		v.Owner.Log.Resources = append(v.Owner.Log.Resources, ownedResource{"route", sourceDel})
+		if e = v.Owner.save(); e != nil {
+			return e
+		}
+	}
+	for _, pair := range pairs {
 		if e = v.Owner.own("route", pair[0], pair[1]); e != nil {
 			return e
 		}
 	}
 	return nil
 }
-func (v *IPv6Manager) ip6tables(s Session, prefix, lan, mode string, macs []string) error {
+func (v *IPv6Manager) ip6tables(s Session, prefix, lan, mode string, macs []string, allowAll bool) error {
 	chains := [][2]string{{"filter", "SF_FWD6"}, {"mangle", "SF_MSS6"}}
 	if mode == "nat66" {
 		chains = append(chains, [2]string{"nat", "SF_NAT6"})
@@ -422,10 +525,14 @@ func (v *IPv6Manager) ip6tables(s Session, prefix, lan, mode string, macs []stri
 		}
 	}
 	filter := []string{"*filter", "-F SF_FWD6", fmt.Sprintf("-A SF_FWD6 -i %s -o %s -d %s -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT", s.Interface, lan, prefix)}
-	for _, mac := range macs {
-		filter = append(filter, fmt.Sprintf("-A SF_FWD6 -i %s -o %s -s %s -m mac --mac-source %s -j ACCEPT", lan, s.Interface, prefix, mac))
+	if allowAll {
+		filter = append(filter, fmt.Sprintf("-A SF_FWD6 -i %s -o %s -s %s -j ACCEPT", lan, s.Interface, prefix), "COMMIT", "")
+	} else {
+		for _, mac := range macs {
+			filter = append(filter, fmt.Sprintf("-A SF_FWD6 -i %s -o %s -s %s -m mac --mac-source %s -j ACCEPT", lan, s.Interface, prefix, mac))
+		}
+		filter = append(filter, fmt.Sprintf("-A SF_FWD6 -i %s -o %s -s %s -j DROP", lan, s.Interface, prefix), "COMMIT", "")
 	}
-	filter = append(filter, fmt.Sprintf("-A SF_FWD6 -i %s -o %s -s %s -j DROP", lan, s.Interface, prefix), "COMMIT", "")
 	if _, e := RunInput(strings.Join(filter, "\n"), "ip6tables-restore", "--noflush"); e != nil {
 		return e
 	}
@@ -450,11 +557,11 @@ func (v *IPv6Manager) ip6tables(s Session, prefix, lan, mode string, macs []stri
 	}
 	return nil
 }
-func (v *IPv6Manager) nft6(s Session, prefix, lan, mode string, macs []string) error {
-	del := []string{"nft", "delete", "table", "inet", "srun_native6"}
+func (v *IPv6Manager) nft6(s Session, prefix, lan, mode string, macs []string, allowAll bool) error {
+	del := []string{"nft", "delete", "table", "inet", "srunfusion6"}
 	owned := v.Owner.has(del)
 	if !owned {
-		if _, e := Run("nft", "list", "table", "inet", "srun_native6"); e == nil {
+		if _, e := Run("nft", "list", "table", "inet", "srunfusion6"); e == nil {
 			return errors.New("IPv6 nft table exists without native ownership")
 		}
 	}
@@ -464,10 +571,14 @@ func (v *IPv6Manager) nft6(s Session, prefix, lan, mode string, macs []string) e
 	}
 	script += "add table inet srunfusion6\nadd chain inet srunfusion6 forward { type filter hook forward priority -20; policy accept; }\n"
 	script += fmt.Sprintf("add rule inet srunfusion6 forward iifname %q oifname %q ip6 daddr %s ct state { established, related } accept\n", s.Interface, lan, prefix)
-	for _, mac := range macs {
-		script += fmt.Sprintf("add rule inet srunfusion6 forward iifname %q oifname %q ip6 saddr %s ether saddr %s accept\n", lan, s.Interface, prefix, mac)
+	if allowAll {
+		script += fmt.Sprintf("add rule inet srunfusion6 forward iifname %q oifname %q ip6 saddr %s accept\n", lan, s.Interface, prefix)
+	} else {
+		for _, mac := range macs {
+			script += fmt.Sprintf("add rule inet srunfusion6 forward iifname %q oifname %q ip6 saddr %s ether saddr %s accept\n", lan, s.Interface, prefix, mac)
+		}
+		script += fmt.Sprintf("add rule inet srunfusion6 forward iifname %q oifname %q ip6 saddr %s drop\n", lan, s.Interface, prefix)
 	}
-	script += fmt.Sprintf("add rule inet srunfusion6 forward iifname %q oifname %q ip6 saddr %s drop\n", lan, s.Interface, prefix)
 	script += "add chain inet srunfusion6 mss { type filter hook forward priority mangle; policy accept; }\n"
 	for _, pair := range [][2]string{{lan, s.Interface}, {s.Interface, lan}} {
 		script += fmt.Sprintf("add rule inet srunfusion6 mss iifname %q oifname %q meta nfproto ipv6 tcp flags & (syn|rst) == syn tcp option maxseg size set rt mtu\n", pair[0], pair[1])
@@ -486,10 +597,17 @@ func (v *IPv6Manager) nft6(s Session, prefix, lan, mode string, macs []string) e
 		}
 	}
 	if _, e := Run("nft", "list", "chain", "inet", "fw4", "forward"); e == nil {
-		for _, mac := range macs {
-			rule := fmt.Sprintf("iifname %q oifname %q ip6 saddr %s ether saddr %s accept", lan, s.Interface, prefix, mac)
-			if e = nftOwnedForward(&v.Owner, "ipv6:"+mac, rule); e != nil {
+		if allowAll {
+			rule := fmt.Sprintf("iifname %q oifname %q ip6 saddr %s accept", lan, s.Interface, prefix)
+			if e = nftOwnedForward(&v.Owner, "ipv6:all", rule); e != nil {
 				return e
+			}
+		} else {
+			for _, mac := range macs {
+				rule := fmt.Sprintf("iifname %q oifname %q ip6 saddr %s ether saddr %s accept", lan, s.Interface, prefix, mac)
+				if e = nftOwnedForward(&v.Owner, "ipv6:"+mac, rule); e != nil {
+					return e
+				}
 			}
 		}
 		reply := fmt.Sprintf("iifname %q oifname %q ip6 daddr %s ct state { established, related } accept", s.Interface, lan, prefix)
@@ -848,9 +966,11 @@ func (v *IPv6Manager) Apply(sessions []Session) (M, error) {
 	if e != nil {
 		return nil, e
 	}
+	allowAll := boolean(v.Config.IPv6, "allow_all", false)
 	ifindex, _ := os.ReadFile(filepath.Join("/sys/class/net", s.Interface, "ifindex"))
-	signature := fmt.Sprint(effective, "|", prefix, "|", s.Interface, "|", s.PID, "|", strings.TrimSpace(string(ifindex)), "|", backend, "|", macs, "|", boolean(v.Config.IPv6, "configure_lan", false), "|", text(v.Config.IPv6, "lan_uci_section", "lan"), "|no_auto_ip6_dns")
+	signature := fmt.Sprint(effective, "|", prefix, "|", lan, "|", s.Interface, "|", s.PID, "|", strings.TrimSpace(string(ifindex)), "|", backend, "|", allowAll, "|", macs, "|", boolean(v.Config.IPv6, "configure_lan", false), "|", text(v.Config.IPv6, "lan_uci_section", "lan"), "|no_auto_ip6_dns|local_return_v2")
 	plan["prefix"] = prefix.String()
+	plan["allow_all"] = allowAll
 	plan["devices"], _ = v.allowedDevices()
 	plan["backend"] = backend
 	if v.Journal.Applied && v.Journal.Signature == signature {
@@ -881,13 +1001,13 @@ func (v *IPv6Manager) Apply(sessions []Session) (M, error) {
 			return nil, e
 		}
 	}
-	if e = v.ipv6Route(prefix.String(), s); e != nil {
+	if e = v.ipv6Route(prefix.String(), lan, s); e != nil {
 		return nil, e
 	}
 	if backend == "nft" {
-		e = v.nft6(s, prefix.String(), lan, effective, macs)
+		e = v.nft6(s, prefix.String(), lan, effective, macs, allowAll)
 	} else {
-		e = v.ip6tables(s, prefix.String(), lan, effective, macs)
+		e = v.ip6tables(s, prefix.String(), lan, effective, macs, allowAll)
 	}
 	if e != nil {
 		return nil, e
@@ -1010,10 +1130,18 @@ func NativeIPv6Plan(c *Config, sessions []Session) (M, error) {
 		p = firstLANPrefix(mustPrefix(pd.Prefix))
 	}
 	p = p.Masked()
+	allowAll := boolean(c.IPv6, "allow_all", false)
 	plan["prefix"] = p.String()
-	plan["routing"] = M{"table": nativeIPv6Table, "priority": nativeIPv6Priority, "source_prefix": p.String(), "output_interface": s.Interface}
-	plan["firewall"] = M{"source_prefix": p.String(), "allow_macs": macs, "deny_unselected": true, "masquerade": effective == "nat66", "tcp_mss": "clamp-to-pmtu", "native_table": "srun_native6", "legacy_chains": []string{"SF_FWD6", "SF_MSS6", "SF_NAT6"}}
-	commands := [][]string{{"ip", "-6", "addr", "add", p.Addr().Next().String() + "/64", "dev", lan}, {"ip", "-6", "route", "add", "table", nativeIPv6Table, "default", "dev", s.Interface}, {"ip", "-6", "rule", "add", "priority", nativeIPv6Priority, "from", p.String(), "lookup", nativeIPv6Table}}
+	plan["allow_all"] = allowAll
+	plan["routing"] = M{"table": nativeIPv6Table, "local_priority": nativeIPv6LocalPriority, "priority": nativeIPv6Priority, "source_prefix": p.String(), "lan_interface": lan, "output_interface": s.Interface}
+	plan["firewall"] = M{"source_prefix": p.String(), "allow_all": allowAll, "allow_macs": macs, "deny_unselected": !allowAll, "masquerade": effective == "nat66", "tcp_mss": "clamp-to-pmtu", "native_table": "srunfusion6", "legacy_chains": []string{"SF_FWD6", "SF_MSS6", "SF_NAT6"}}
+	commands := [][]string{
+		{"ip", "-6", "addr", "add", p.Addr().Next().String() + "/64", "dev", lan},
+		{"ip", "-6", "route", "add", "table", nativeIPv6Table, p.String(), "dev", lan},
+		{"ip", "-6", "route", "add", "table", nativeIPv6Table, "default", "dev", s.Interface},
+		{"ip", "-6", "rule", "add", "priority", nativeIPv6LocalPriority, "from", p.String(), "to", p.String(), "lookup", "main"},
+		{"ip", "-6", "rule", "add", "priority", nativeIPv6Priority, "from", p.String(), "lookup", nativeIPv6Table},
+	}
 	if boolean(c.IPv6, "configure_lan", false) {
 		section := text(c.IPv6, "lan_uci_section", "lan")
 		for _, pair := range lanRAOptions(false) {

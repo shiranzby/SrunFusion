@@ -16,6 +16,7 @@ import time
 DEFAULT_CONFIG = '/etc/srunfusion/config.json'
 LEGACY_CONFIG = '/root/srun/srun.conf'
 DEFAULT_PPPD = '/usr/sbin/pppd'
+DEFAULT_PPPD_PID_DIR = '/var/run/pppd'
 DEFAULT_PLUGIN = '/usr/lib/pppd/2.4.7/rp-pppoe.so'
 SERVICE = 'srun-pppoe'
 
@@ -37,6 +38,7 @@ def default_config():
                 'pd_hint': 'auto',
                 'pd_timeout': 12,
                 'configure_lan': True,
+                'allow_all': False,
                 'devices': [],
             },
             'dns': {'enabled': True, 'campus_only': False, 'servers': ['10.1.1.1'],
@@ -612,6 +614,12 @@ class ProfileSession:
             fd = os.open(self.log_path, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
             os.close(fd)
             os.chmod(self.log_path, 0o600)
+            pid_parent = os.path.dirname(DEFAULT_PPPD_PID_DIR)
+            if pid_parent and os.path.isdir(pid_parent):
+                try:
+                    os.makedirs(DEFAULT_PPPD_PID_DIR, mode=0o755, exist_ok=True)
+                except OSError:
+                    pass
             self.process = self.runner.popen([self.pppd, 'file', self.options_path],
                                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                              stderr=subprocess.DEVNULL, start_new_session=True)
